@@ -43,7 +43,7 @@ pub struct KeeperSidebar {
 impl KeeperSidebar {
     /// Create the sidebar and load persisted favorites.
     pub fn new(app: &Rc<KeeperApp>, cx: &mut App) -> Self {
-        let source_list = cx.new(|cx| SourceList::new(vec![], cx).unwrap());
+        let source_list = cx.new(|cx| SourceList::new(vec![], cx).expect("source list creates"));
         let favorites = Self::load_favorites(app, cx);
         let prefs = cx.read_entity(&app.preferences, |prefs, _| prefs.value().clone());
         Self {
