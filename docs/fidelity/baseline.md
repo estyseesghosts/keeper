@@ -1,0 +1,105 @@
+# Fidelity baseline
+
+The Task 1 baseline for `keeper-silvestris-aqua-fidelity-plan.md`, taken
+2026-11-30. Captures stay outside the repository; this file records hashes,
+positions and values only.
+
+## Environment
+
+- Keeper before the repin: `4116d06`, Silvestris `9d07ad2`.
+- Keeper after the repin: `ae0f6ef`, Silvestris `14240ca`.
+- GPUI `6b720973027999bae402df23d469026f4cced988`, Rust 1.98.1
+  (`x86_64-pc-windows-gnu`), Windows 11 build 26300.
+- Silvestris features: `files`, `std-fs`, `preferences`, `go`,
+  `source-code-pro`, `geist-sans`, `geist-mono`. No `documents`, `workflow` or
+  `tiling`.
+- Appearance: default preference (Aqua Light), Go font.
+- Display scale 175%. The window is 1439×912 device pixels, about 822×521
+  logical. No 100% capture was possible on this display.
+- References: HIG-09 `08e42df`; style guides `e20629c`.
+
+## Reproduce
+
+```powershell
+pwsh -NoProfile -File tools/fidelity/New-Fixture.ps1 -Path <new folder>
+pwsh -NoProfile -File tools/fidelity/Save-KeeperCapture.ps1 `
+    -Executable target/debug/keeper.exe -Fixture <folder> `
+    -OutDirectory <folder> `
+    -CaptureScript <silvestris>/tools/capture/capture-window.ps1
+```
+
+The fixture's image and document files hold placeholder text, so they have no
+real thumbnails. Its non-writable case is a read-only file, not a folder ACL.
+The first captures were taken before the fixture fixed folder dates.
+
+## Capture hashes (SHA-256)
+
+| Capture | `9d07ad2` | `14240ca` |
+|---|---|---|
+| `icons-active.png` | `fa344a1da45ff84c2fabcc997b08b6addb05389171b497911f4773b78c8ed228` | `fa97f7f2d5ee5872779abc2a9111888b0c90160d887e12619cd9d0b2fdb467d9` |
+| `icons-inactive.png` | `503c8382bb7767bfe8af80d40e8799ed147cd5fd1244bd4278d3b1f9182b0908` | `504cbc3f0e4a8fe676f1294dc2092f3cdfc487910b6b154313d5f6b92c66bee7` |
+| `list-active.png` | `80e6f9e2354b06da7dddc963a873b0715d309d01662153de21bd3e902e0cc13e` | `4aec24b65f144067b2d00ea90989c729521e7023e699d708475d10ff94cbabd7` |
+| `columns-active.png` | `d04a26b00593c1faa4646ebd4956dca529bf7e4f76335cdd4adf75b616472282` | `9515228bb507a2903bf759c80418860eea21b1f3362213c558fe77f433889662` |
+
+## Migration delta
+
+- Source: `TableDrag::ids` is now a method that resolves the selection at drop
+  time. `src/sidebar.rs` calls it, and the tests build `TableDrag::single`.
+- Pixels: each pair differs in 187 pixels, all inside the status text, where
+  free space changed from 141 GB to 140 GB. No visual change from the repin.
+- Gates after the repin: format, clippy and 29 tests pass, the same count as
+  before.
+- Not run: the Silvestris test suite at `14240ca`, and a manual check of
+  scroll anchoring.
+
+## Ledger
+
+Reference: `10-6-Snow-Leopard-Finder-Home.png`, SHA-256
+`b29c5f91ab6deb5682e7f98e5d96813dcebd77f46aabcf69da3c981b8c7cb162`, window
+origin (40, 25). Sample coordinates and values are the entries named in
+Silvestris `reference/measurements.json`. Keeper values come from the
+`14240ca` captures; device pixels are divided by 1.75.
+
+**Basis** is *sampled* when both sides were read from pixels, and *estimated*
+when either side was judged by eye (allow ±3 px).
+
+| Region | Reference | Keeper | Basis | Verdict |
+|---|---|---|---|---|
+| Title and toolbar gradient (`chrome.unified.active`) | `#e2e2e2` to `#a8a8a8` | `#e2e2e2` to `#a8a8a8` (x=500) | sampled | match |
+| Frame separator | `#515151`, row 53 | `#515151`, device rows 92–93 | sampled | match |
+| Bottom bar gradient (`bottombar.column`) | `#cbcbcb` to `#a7a7a7` | `#cbcbcb` to `#a7a7a7` (x=300) | sampled | match |
+| Bottom bar height with separator | 24 px | 58 device px, about 33 | sampled | too tall |
+| Sidebar fill (`sidebar.background`) | `#dee4ea` | `#dee4ea` | sampled | match |
+| Sidebar row pitch (`sidebar.row_pitch`) | 20 px | about 20 | estimated | match |
+| List row pitch | about 19 px | about 19 | estimated | match |
+| Back/Forward width | about 53 px | about 41 | estimated | narrow |
+| View segment width | about 28 px | about 21 | estimated | narrow |
+| Toolbar leading inset | about 8 px | about 2 | estimated | tight |
+| Search field width | about 249 px | about 106 | estimated | narrow |
+| Icon column pitch | about 134 px | about 172 | estimated | wide |
+| Icon row pitch | about 112 px | about 109 | estimated | close |
+
+The icon-view rows use
+`vm-screenshots/sl-archive/finder/finder--view-icon--documents--crop.png` in
+HIG-09, whose icon size may differ from Keeper's default.
+
+## Discrepancy checklist
+
+- [ ] Action shows a grid of squares, not a gear (Task 6).
+- [ ] Navigation, view and search controls are narrow and crowd the left edge
+  (Task 7).
+- [ ] The title has no folder proxy icon (Task 8, needs a decision).
+- [ ] The sidebar's drive and place artwork differs from Finder's (Task 10).
+- [ ] Icon columns are widely spaced (Task 11).
+- [ ] List view has no Size column in the default window (Task 11).
+- [ ] Columns view draws one column and no further column dividers (Task 11).
+- [ ] The bottom bar is too tall and its text too large (Task 13).
+- [ ] Inactive appearance is unverified: the inactive capture's traffic lights
+  match the active ones, so either the window kept activation or the inactive
+  state is not drawn (Task 8).
+
+## Not captured
+
+Expanded Open and Save panels, Get Info, Preferences, toolbar customization,
+menus and tooltips need input driving. Capture each before the task that
+changes it.

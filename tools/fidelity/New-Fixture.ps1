@@ -44,4 +44,8 @@ $null = New-Item -ItemType Directory -Path (Join-Path $Path 'Writable')
 # Folder ACLs are left alone so the tree can always be removed.
 (Get-Item -LiteralPath (Join-Path $Path 'Read Only/locked.txt')).IsReadOnly = $true
 
+# Folder times change as their contents are written, so they are set last.
+Get-ChildItem -LiteralPath $Path -Directory -Recurse |
+    ForEach-Object { $_.LastWriteTimeUtc = $stamp }
+
 Get-Item -LiteralPath $Path
