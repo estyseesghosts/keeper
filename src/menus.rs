@@ -8,7 +8,6 @@
 use std::rc::Rc;
 
 use gpui::App;
-use gpui::AppContext;
 use gpui::Entity;
 use silvestris::command::CommandRegistry;
 use silvestris::core::command::{CommandDescriptor, CommandId, MenuEntry, MenuModel};
@@ -16,7 +15,6 @@ use silvestris::file_browser;
 use silvestris::standard_menus;
 use silvestris::standard_menus::ids as std_ids;
 use silvestris::window_controller;
-use silvestris::window_role::WindowRole;
 
 use crate::app::KeeperApp;
 use crate::commands;
@@ -38,8 +36,7 @@ pub fn install(registry: &Entity<CommandRegistry>, app: &Rc<KeeperApp>, cx: &mut
             CommandDescriptor::action(crate::commands::NEW_WINDOW, "New Finder Window")
                 .shortcut("secondary-n"),
             move |_, _, cx| {
-                let app = app_for_new_window.clone();
-                open_keeper_window(cx, &app);
+                crate::keeper_window::open_default(&app_for_new_window, cx);
             },
             cx,
         );
@@ -89,27 +86,6 @@ pub fn install(registry: &Entity<CommandRegistry>, app: &Rc<KeeperApp>, cx: &mut
     // adopts their labels and shortcuts.
     let standard = standard_menus::StandardMenus::new("Keeper");
     standard.install(registry, cx);
-}
-
-/// Open a new Keeper window at the default location.
-fn open_keeper_window(cx: &mut App, app: &Rc<KeeperApp>) {
-    use gpui::Bounds;
-    use silvestris::window_controller::WindowRequest;
-    use std::path::Path;
-
-    let path = crate::default_location(app);
-    let request = WindowRequest::new(
-        WindowRole::Document,
-        "Keeper",
-        Bounds::centered(None, gpui::size(gpui::px(820.), gpui::px(520.)), cx),
-    );
-    let app = app.clone();
-    let _ = window_controller::open(request, cx, move |_id, window, cx| {
-        cx.new(|cx| {
-            crate::keeper_window::KeeperWindow::new(_id, &app, window, cx, Path::new(""))
-                .expect("a Keeper window opens")
-        })
-    });
 }
 
 /// Build all Finder menu models for a window: application, File, Edit, View,

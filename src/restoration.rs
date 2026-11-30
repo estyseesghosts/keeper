@@ -5,7 +5,6 @@
 //! safe fallbacks when a saved folder no longer exists. Window frames are
 //! managed by Silvestris's restoration system, not stored in preferences.
 
-use std::path::Path;
 use std::rc::Rc;
 
 use gpui::App;
@@ -24,6 +23,7 @@ use silvestris::window_controller::WindowRequest;
 use silvestris::window_role::WindowRole;
 
 use crate::app::KeeperApp;
+use crate::keeper_window;
 use crate::keeper_window::KeeperWindow;
 use crate::persistence::restoration_path;
 
@@ -47,22 +47,7 @@ pub fn register_and_restore(app: &Rc<KeeperApp>, cx: &mut App) -> bool {
 
     let report = restoration::restore(LaunchKind::Startup, cx);
     if report.restored.is_empty() {
-        // No windows to restore: open one default window.
-        let app = app.clone();
-        let _ = window_controller::open(
-            WindowRequest::new(
-                WindowRole::Document,
-                "Keeper",
-                Bounds::centered(None, gpui::size(gpui::px(820.), gpui::px(520.)), cx),
-            ),
-            cx,
-            move |_id, window, cx| {
-                cx.new(|cx| {
-                    KeeperWindow::new(_id, &app, window, cx, Path::new(""))
-                        .expect("a Keeper window opens")
-                })
-            },
-        );
+        keeper_window::open_default(app, cx);
         false
     } else {
         true
@@ -113,15 +98,15 @@ fn restore_window(
     )
     .restore_id(snapshot.id);
 
+    let Some(location) = app.provider.location_for(&location) else {
+        return RestoreOutcome::Missing("saved folder is not a location".into());
+    };
     let app = app.clone();
     let descriptor_clone = descriptor.clone();
     let window_id = snapshot.id;
     match window_controller::open(request, cx, move |_id, window, cx| {
         let _ = _id;
-        cx.new(|cx| {
-            KeeperWindow::restore(window_id, &app, window, cx, &location, descriptor_clone)
-                .expect("a restored Keeper window opens")
-        })
+        cx.new(|cx| KeeperWindow::restore(window_id, &app, window, cx, location, descriptor_clone))
     }) {
         Ok((id, _)) => RestoreOutcome::Restored(id),
         Err(_) => RestoreOutcome::Missing("the window did not open".into()),
@@ -139,29 +124,13 @@ pub fn persist_windows(_app: &Rc<KeeperApp>, cx: &mut App) {
     }
 }
 
-/// Bring an existing Keeper window forward, or open a new one if none exist.
-/// Used for `OpenRequest::Activate`.
+/// Bring the frontmost Keeper window forward, or open a new one if none
+/// exist. Used for `OpenRequest::Activate`.
 pub fn activate_or_open(app: &Rc<KeeperApp>, cx: &mut App) {
-    let records = window_controller::records(cx);
-    if records.is_empty() {
-        let app = app.clone();
-        let _ = window_controller::open(
-            WindowRequest::new(
-                WindowRole::Document,
-                "Keeper",
-                Bounds::centered(None, gpui::size(gpui::px(820.), gpui::px(520.)), cx),
-            ),
-            cx,
-            move |_id, window, cx| {
-                let app = app.clone();
-                cx.new(|cx| {
-                    KeeperWindow::new(_id, &app, window, cx, Path::new(""))
-                        .expect("a Keeper window opens")
-                })
-            },
-        );
-    } else {
-        // Bring the most recently active window forward.
-        let _ = window_controller::activate(records[0].id, cx);
+    match window_controller::frontmost(Some(WindowRole::Document), cx) {
+        Some(id) => {
+            window_controller::activate(id, cx);
+        }
+        None => keeper_window::open_default(app, cx),
     }
 }

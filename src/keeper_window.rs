@@ -2,13 +2,18 @@
 //! bottom status bar.
 
 use std::cell::RefCell;
+use std::fmt;
+use std::path::Path;
+use std::path::PathBuf;
 use std::rc::Rc;
 
 use gpui::div;
 use gpui::px;
+use gpui::size;
 use gpui::AnyWindowHandle;
 use gpui::App;
 use gpui::AppContext;
+use gpui::Bounds;
 use gpui::Context;
 use gpui::Entity;
 use gpui::IntoElement;
@@ -47,6 +52,7 @@ use silvestris::window_controller;
 use silvestris::window_controller::AppWindowId;
 use silvestris::window_controller::ContentDescriptor;
 use silvestris::window_controller::ControllerEvent;
+use silvestris::window_controller::WindowRequest;
 use silvestris::window_role::WindowRole;
 use silvestris_controls::path_control::LocationId;
 use silvestris_views::source_list::SourceListEvent;
@@ -76,6 +82,120 @@ const KEEPER_SHELL_GEOMETRY: ShellGeometry = ShellGeometry {
 /// The default width of the source list, before persistence (Task 11).
 const DEFAULT_SIDEBAR_WIDTH: f32 = 200.0;
 
+/// Initial size of a normal Keeper window.
+const INITIAL_SIZE: (f32, f32) = (820.0, 520.0);
+
+/// Why a normal Keeper window could not be opened.
+#[derive(Debug)]
+pub enum OpenError {
+    /// The provider has no location for this path.
+    Unresolvable(PathBuf),
+    /// No configured default, Home or current directory could be used.
+    NoDefaultLocation,
+    /// The platform refused to create the window.
+    Window(String),
+}
+
+impl fmt::Display for OpenError {
+    fn fmt(&self, f: &mut fmt::Formatter<'_>) -> fmt::Result {
+        match self {
+            OpenError::Unresolvable(path) => write!(f, "{} is not a location", path.display()),
+            OpenError::NoDefaultLocation => f.write_str("no usable default location"),
+            OpenError::Window(error) => write!(f, "the window did not open: {error}"),
+        }
+    }
+}
+
+/// Where a new window opens, and whether the configured default was skipped.
+#[derive(Debug, PartialEq, Eq)]
+struct DefaultLocation {
+    path: PathBuf,
+    unavailable_preference: Option<PathBuf>,
+}
+
+/// Pick the configured default, else Home, else the process directory.
+/// `is_directory` may block on a disconnected volume, so callers run this off
+/// the UI thread.
+fn choose_default_location(
+    preferred: Option<PathBuf>,
+    home: Option<PathBuf>,
+    current: Option<PathBuf>,
+    is_directory: impl Fn(&Path) -> bool,
+) -> Option<DefaultLocation> {
+    let mut unavailable_preference = None;
+    if let Some(path) = preferred {
+        if is_directory(&path) {
+            return Some(DefaultLocation {
+                path,
+                unavailable_preference,
+            });
+        }
+        unavailable_preference = Some(path);
+    }
+    let path = [home, current]
+        .into_iter()
+        .flatten()
+        .find(|path| is_directory(path))?;
+    Some(DefaultLocation {
+        path,
+        unavailable_preference,
+    })
+}
+
+/// Open a normal Keeper window showing `path`.
+pub fn open(app: &Rc<KeeperApp>, path: &Path, cx: &mut App) -> Result<AppWindowId, OpenError> {
+    let location = app
+        .provider
+        .location_for(path)
+        .ok_or_else(|| OpenError::Unresolvable(path.to_path_buf()))?;
+    let (width, height) = INITIAL_SIZE;
+    let request = WindowRequest::new(
+        WindowRole::Document,
+        "Keeper",
+        Bounds::centered(None, size(px(width), px(height)), cx),
+    );
+    let app = app.clone();
+    window_controller::open(request, cx, move |id, window, cx| {
+        cx.new(|cx| KeeperWindow::new(id, &app, window, cx, location))
+    })
+    .map(|(id, _)| id)
+    .map_err(|error| OpenError::Window(format!("{error:#}")))
+}
+
+/// Open a normal Keeper window at the default location. The location is
+/// checked in the background, so the window appears once that answers.
+pub fn open_default(app: &Rc<KeeperApp>, cx: &mut App) {
+    let preferred = app.preferences.read(cx).value().default_location.clone();
+    let home = app
+        .provider
+        .home()
+        .and_then(|location| app.provider.resolve(&location));
+    let choose = cx.background_executor().spawn(async move {
+        let current = std::env::current_dir().ok();
+        choose_default_location(preferred, home, current, Path::is_dir)
+    });
+    let app = app.clone();
+    cx.spawn(async move |cx| {
+        let chosen = choose.await;
+        cx.update(|cx| {
+            let Some(chosen) = chosen else {
+                eprintln!("keeper: {}", OpenError::NoDefaultLocation);
+                return;
+            };
+            if let Some(path) = &chosen.unavailable_preference {
+                eprintln!(
+                    "keeper: default location {path:?} is unavailable; opening {:?}",
+                    chosen.path
+                );
+            }
+            if let Err(error) = open(&app, &chosen.path, cx) {
+                eprintln!("keeper: {error}");
+            }
+        });
+    })
+    .detach();
+}
+
 /// One Keeper window: toolbar, source-list sidebar, browser body, status bar.
 pub struct KeeperWindow {
     id: AppWindowId,
@@ -103,18 +223,19 @@ pub struct KeeperWindow {
 }
 
 impl KeeperWindow {
-    /// Open `path` in a new Keeper window.
+    /// Show `location` in a new Keeper window.
     pub fn new(
         id: AppWindowId,
         app: &Rc<KeeperApp>,
         window: &mut Window,
         cx: &mut Context<Self>,
-        path: &std::path::Path,
-    ) -> Option<Self> {
-        let browser = KeeperBrowser::new(app, window, cx, path)?;
+        location: LocationId,
+    ) -> Self {
+        let browser = KeeperBrowser::new(app, window, cx, location);
         let window_handle = window.window_handle();
         let sidebar = KeeperSidebar::new(app, cx);
-        let search = KeeperSearch::new(app, &browser, window, cx)?;
+        let search = KeeperSearch::new(app, &browser, window, cx)
+            .expect("the standard filesystem provider supports search");
         let info_panel = Rc::new(RefCell::new(InfoPanel::new(app, browser.view(), cx)));
         let registry = browser.registry.clone();
         let mut this = Self {
@@ -315,7 +436,7 @@ impl KeeperWindow {
             cx.notify();
         })
         .detach();
-        Some(this)
+        this
     }
 
     /// Restore a window from a saved `BrowserDescriptor` and location.
@@ -324,13 +445,14 @@ impl KeeperWindow {
         app: &Rc<KeeperApp>,
         window: &mut Window,
         cx: &mut Context<Self>,
-        location: &std::path::Path,
+        location: LocationId,
         descriptor: BrowserDescriptor,
-    ) -> Option<Self> {
-        let browser = KeeperBrowser::new(app, window, cx, location)?;
+    ) -> Self {
+        let browser = KeeperBrowser::new(app, window, cx, location);
         let window_handle = window.window_handle();
         let sidebar = KeeperSidebar::new(app, cx);
-        let search = KeeperSearch::new(app, &browser, window, cx)?;
+        let search = KeeperSearch::new(app, &browser, window, cx)
+            .expect("the standard filesystem provider supports search");
         let info_panel = Rc::new(RefCell::new(InfoPanel::new(app, browser.view(), cx)));
         let registry = browser.registry.clone();
         let mut this = Self {
@@ -506,7 +628,7 @@ impl KeeperWindow {
             })
             .expect("get info command registers once");
         this.record_content_descriptor(cx);
-        Some(this)
+        this
     }
 
     /// Capture the browser's current descriptor, enrich it with host-owned
@@ -679,5 +801,47 @@ impl KeeperWindow {
             ],
         )
         .display_mode(ToolbarDisplayMode::IconOnly)
+    }
+}
+
+#[cfg(test)]
+mod tests {
+    use super::choose_default_location;
+    use super::DefaultLocation;
+    use std::path::Path;
+    use std::path::PathBuf;
+
+    fn choose(preferred: Option<&str>, existing: &[&str]) -> Option<DefaultLocation> {
+        choose_default_location(
+            preferred.map(PathBuf::from),
+            Some(PathBuf::from("home")),
+            Some(PathBuf::from("current")),
+            |path| existing.iter().any(|known| Path::new(known) == path),
+        )
+    }
+
+    fn location(path: &str, unavailable: Option<&str>) -> Option<DefaultLocation> {
+        Some(DefaultLocation {
+            path: PathBuf::from(path),
+            unavailable_preference: unavailable.map(PathBuf::from),
+        })
+    }
+
+    #[test]
+    fn configured_default_wins_when_it_is_a_directory() {
+        let chosen = choose(Some("projects"), &["projects", "home"]);
+        assert_eq!(chosen, location("projects", None));
+    }
+
+    #[test]
+    fn missing_configured_default_falls_back_to_home() {
+        let chosen = choose(Some("gone"), &["home", "current"]);
+        assert_eq!(chosen, location("home", Some("gone")));
+    }
+
+    #[test]
+    fn current_directory_is_the_last_resort() {
+        assert_eq!(choose(None, &["current"]), location("current", None));
+        assert_eq!(choose(None, &[]), None);
     }
 }

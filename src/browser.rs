@@ -33,11 +33,10 @@ use silvestris::file_browser::StdFsProvider;
 use silvestris::host;
 use silvestris::operations::OperationRequest;
 use silvestris::transient::TransientLayer;
-use silvestris::window_controller;
-use silvestris::window_role::WindowRole;
+use silvestris_controls::path_control::LocationId;
 
 use crate::app::KeeperApp;
-use crate::keeper_window::KeeperWindow;
+use crate::keeper_window;
 use crate::operations::OperationCoordinator;
 
 /// One window's browser.
@@ -59,17 +58,13 @@ pub struct KeeperBrowser {
 }
 
 impl KeeperBrowser {
-    /// Open `path` in a new browser. Returns `None` when the provider cannot
-    /// resolve the path to a location.
+    /// Show `location` in a new browser.
     pub fn new(
         app: &Rc<KeeperApp>,
         window: &mut Window,
         cx: &mut App,
-        path: &Path,
-    ) -> Option<Self> {
-        let Some(location) = app.provider.location_for(path) else {
-            return None;
-        };
+        location: LocationId,
+    ) -> Self {
         let provider: Rc<dyn FileProvider> = app.provider.clone();
         let model = cx.new(|cx| FileBrowserModel::new(provider, location, cx));
         let owner = window.window_handle();
@@ -142,7 +137,7 @@ impl KeeperBrowser {
             let model = entry_model.clone();
             Self::handle_location_entry(&app, model, event, cx);
         }));
-        Some(Self {
+        Self {
             model,
             view,
             registry,
@@ -152,7 +147,7 @@ impl KeeperBrowser {
             transient_layer,
             location_entry,
             coordinator,
-        })
+        }
     }
 
     /// Handle a resolved Go to Folder location: navigate the browser there.
@@ -305,19 +300,9 @@ impl KeeperBrowser {
                 continue;
             };
             if target.entry.is_dir {
-                // Open each folder in a new Keeper window.
-                let request = window_controller::WindowRequest::new(
-                    WindowRole::Document,
-                    "Keeper",
-                    gpui::Bounds::centered(None, gpui::size(gpui::px(820.), gpui::px(520.)), cx),
-                );
-                let app = app.clone();
-                let _ = window_controller::open(request, cx, move |id, window, cx| {
-                    cx.new(|cx| {
-                        KeeperWindow::new(id, &app, window, cx, &path)
-                            .expect("a Keeper window opens")
-                    })
-                });
+                if let Err(error) = keeper_window::open(app, &path, cx) {
+                    eprintln!("keeper: could not open {path:?}: {error}");
+                }
             } else if let Err(error) = host::open_with(&path, None, cx) {
                 eprintln!("keeper: could not open {path:?}: {error}");
             }
