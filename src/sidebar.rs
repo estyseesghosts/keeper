@@ -220,7 +220,8 @@ impl KeeperSidebar {
                 }
                 DropPayload::Items(SourceDragItem::Items(drag)) => {
                     let copy = *operation == DragOperation::Copy;
-                    Some(self.drop_items(&drag.ids, target, copy, cx))
+                    let ids = drag.ids(cx);
+                    Some(self.drop_items(&ids, target, copy, cx))
                 }
                 // Host files are not accepted.
                 DropPayload::Files(_) => None,

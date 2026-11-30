@@ -422,12 +422,8 @@ fn customize_toolbar_opens_the_palette() {
     assert!(cx.debug_bounds("toolbar-palette").is_some());
 }
 
-fn items(fixture: &Fixture, paths: &[&std::path::Path]) -> SourceDragItem {
-    let ids: Vec<_> = paths.iter().map(|path| fixture.id_of(path)).collect();
-    SourceDragItem::Items(TableDrag {
-        source: ids[0].clone(),
-        ids,
-    })
+fn item(fixture: &Fixture, path: &std::path::Path) -> SourceDragItem {
+    SourceDragItem::Items(TableDrag::single(fixture.id_of(path)))
 }
 
 #[test]
@@ -526,10 +522,10 @@ fn sidebar_drops_add_reorder_and_transfer() {
     });
 
     // A folder dropped in the Places section becomes a favorite.
-    let drag = items(&fixture, &[&first]);
+    let drag = item(&fixture, &first);
     fixture.drop_on_sidebar(drag, SourceDrop::After(home.to_string()));
     let target = SourceDrop::After(fixture.id_of(&first).to_string());
-    let drag = items(&fixture, &[&second]);
+    let drag = item(&fixture, &second);
     fixture.drop_on_sidebar(drag, target);
     assert_eq!(fixture.favorites(), [first.clone(), second.clone()]);
 
@@ -542,7 +538,7 @@ fn sidebar_drops_add_reorder_and_transfer() {
     assert_eq!(fixture.favorites(), [second.clone(), first.clone()]);
 
     // A folder onto itself is refused, visibly.
-    let drag = items(&fixture, &[&first]);
+    let drag = item(&fixture, &first);
     let target = SourceDrop::After(fixture.id_of(&first).to_string());
     fixture.drop_on_sidebar(drag, target);
     assert!(fixture
@@ -551,7 +547,7 @@ fn sidebar_drops_add_reorder_and_transfer() {
 
     // A file dropped on a favorite is copied there.
     let note = root.join("note.txt");
-    let drag = items(&fixture, &[&note]);
+    let drag = item(&fixture, &note);
     let target = SourceDrop::After(fixture.id_of(&first).to_string());
     fixture.drop_on_sidebar(drag, target);
     fixture.until("the copy", |_| first.join("note.txt").exists());
