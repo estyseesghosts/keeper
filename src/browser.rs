@@ -38,6 +38,7 @@ use silvestris::window_role::WindowRole;
 
 use crate::app::KeeperApp;
 use crate::keeper_window::KeeperWindow;
+use crate::operations::OperationCoordinator;
 
 /// One window's browser.
 pub struct KeeperBrowser {
@@ -53,6 +54,8 @@ pub struct KeeperBrowser {
     transient_layer: Entity<TransientLayer>,
     /// Go to Folder entry, created once and reused.
     location_entry: Entity<LocationEntry>,
+    /// Coordinates file operations for this window.
+    coordinator: OperationCoordinator,
 }
 
 impl KeeperBrowser {
@@ -100,14 +103,37 @@ impl KeeperBrowser {
             Ok(following) => subscriptions.push(following),
             Err(error) => eprintln!("keeper: could not install browser commands: {error}"),
         }
+        let coordinator = OperationCoordinator::new(&app, registry.clone(), cx);
         let view_app = app.clone();
-        let view_owner = owner.clone();
         let route_model = model.clone();
         let route_view = view.clone();
         subscriptions.push(cx.subscribe(&view, move |view, event, cx| {
             let app = view_app.clone();
-            let owner = view_owner.clone();
-            Self::route_event(&app, owner, &route_model, &route_view, &view, event, cx);
+            let _owner = owner;
+            let _ = view;
+            match event {
+                FileBrowserViewEvent::Dropped(request) => {
+                    let Some(backend) = app.provider.operation_backend() else {
+                        return;
+                    };
+                    let id = app.queue.update(cx, |queue, cx| {
+                        queue.submit(request.clone(), Arc::clone(&backend), cx)
+                    });
+                    app.presenter
+                        .update(cx, |presenter, _| presenter.set_owner(id, _owner));
+                }
+                FileBrowserViewEvent::DropRejected(rejection) => {
+                    eprintln!("keeper: drop rejected: {rejection:?}");
+                }
+                FileBrowserViewEvent::Failed(error) => {
+                    eprintln!("keeper: browser error: {error:?}");
+                }
+                FileBrowserViewEvent::Activated(targets) => {
+                    let model = route_model.clone();
+                    Self::activate_targets(&app, targets.clone(), model, cx);
+                }
+                _ => {}
+            }
         }));
         let entry_app = app.clone();
         let entry_model = model.clone();
@@ -125,6 +151,7 @@ impl KeeperBrowser {
             owner,
             transient_layer,
             location_entry,
+            coordinator,
         })
     }
 
@@ -323,40 +350,10 @@ impl KeeperBrowser {
         }
     }
 
-    /// Route `FileBrowserViewEvent`s through named handling code. A fallback
-    /// arm covers `#[non_exhaustive]` events this pass does not handle.
-    fn route_event(
-        app: &Rc<KeeperApp>,
-        owner: AnyWindowHandle,
-        model: &Entity<FileBrowserModel>,
-        _view: &Entity<FileBrowserView>,
-        _view_entity: &Entity<FileBrowserView>,
-        event: &FileBrowserViewEvent,
-        cx: &mut App,
-    ) {
-        match event {
-            FileBrowserViewEvent::Dropped(request) => {
-                let Some(backend) = app.provider.operation_backend() else {
-                    return;
-                };
-                let id = app.queue.update(cx, |queue, cx| {
-                    queue.submit(request.clone(), Arc::clone(&backend), cx)
-                });
-                app.presenter
-                    .update(cx, |presenter, _| presenter.set_owner(id, owner));
-            }
-            FileBrowserViewEvent::DropRejected(rejection) => {
-                eprintln!("keeper: drop rejected: {rejection:?}");
-            }
-            FileBrowserViewEvent::Failed(error) => {
-                eprintln!("keeper: browser error: {error:?}");
-            }
-            FileBrowserViewEvent::Activated(targets) => {
-                let model = model.clone();
-                Self::activate_targets(app, targets.clone(), model, cx);
-            }
-            _ => {}
-        }
+    /// The operation coordinator for this window.
+    #[must_use]
+    pub fn coordinator(&self) -> &OperationCoordinator {
+        &self.coordinator
     }
 
     /// The view entity the window renders.

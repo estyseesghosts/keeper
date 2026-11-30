@@ -25,7 +25,9 @@ use crate::keeper_window::KeeperWindow;
 
 mod app;
 mod browser;
+mod commands;
 mod keeper_window;
+mod operations;
 mod persistence;
 mod search;
 mod sidebar;
