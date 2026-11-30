@@ -27,6 +27,7 @@ mod app;
 mod browser;
 mod keeper_window;
 mod persistence;
+mod search;
 mod sidebar;
 
 /// Where a brand-new Keeper window opens: the provider's home location, or

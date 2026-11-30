@@ -18,6 +18,7 @@ use gpui::Styled;
 use gpui::Window;
 use silvestris::chrome::WindowFrame;
 use silvestris::controls::text_field::TextField;
+use silvestris::controls::text_field::TextFieldEvent;
 use silvestris::core::command::MenuModel;
 use silvestris::core::layout::ShellGeometry;
 use silvestris::core::layout::SidebarPreference;
@@ -33,9 +34,11 @@ use silvestris::toolbar::ToolbarItem;
 use silvestris::toolbar::ToolbarSegment;
 use silvestris::window_role::WindowRole;
 use silvestris_controls::path_control::LocationId;
+use silvestris_views::source_list::SourceListEvent;
 
 use crate::app::KeeperApp;
 use crate::browser::KeeperBrowser;
+use crate::search::KeeperSearch;
 use crate::sidebar::KeeperSidebar;
 
 /// Sidebar geometry estimated by the application. These are conservative app
@@ -60,7 +63,7 @@ pub struct KeeperWindow {
     app: Rc<KeeperApp>,
     browser: KeeperBrowser,
     sidebar: KeeperSidebar,
-    search_field: Entity<TextField>,
+    search: KeeperSearch,
     window_handle: AnyWindowHandle,
     /// Last location synced to the sidebar, to avoid redundant updates.
     last_synced_location: Option<SharedString>,
@@ -77,16 +80,12 @@ impl KeeperWindow {
         let browser = KeeperBrowser::new(app, window, cx, path)?;
         let window_handle = window.window_handle();
         let sidebar = KeeperSidebar::new(app, cx);
-        let search_field = cx.new(|cx| {
-            let mut field = TextField::new(window, cx);
-            field.set_placeholder("Search", cx);
-            field
-        });
+        let search = KeeperSearch::new(app, &browser, window, cx)?;
         let mut this = Self {
             app: app.clone(),
             browser,
             sidebar,
-            search_field,
+            search,
             window_handle,
             last_synced_location: None,
         };
@@ -117,7 +116,7 @@ impl KeeperWindow {
                 let _ = source_list;
                 let _ = window;
                 match event {
-                    silvestris_views::source_list::SourceListEvent::Selected(id) => {
+                    SourceListEvent::Selected(id) => {
                         let location: LocationId = id.clone().into();
                         let model = model2.clone();
                         let app = app2.clone();
@@ -126,14 +125,47 @@ impl KeeperWindow {
                         });
                         let _ = app;
                     }
-                    silvestris_views::source_list::SourceListEvent::Expanded { id, expanded } => {
+                    SourceListEvent::Expanded { id, expanded } => {
                         let _ = cx.update_entity(&source_list, |list, cx| {
                             list.set_expanded(id, *expanded, cx);
                         });
                     }
-                    silvestris_views::source_list::SourceListEvent::Dropped { .. } => {}
+                    SourceListEvent::Dropped { .. } => {}
                     _ => {}
                 }
+            },
+        )
+        .detach();
+        // Search field: typing starts a search; clearing restores the browser.
+        let field = this.search.field().clone();
+        cx.subscribe_in(
+            &field,
+            window,
+            move |window_search, field, event, _window, cx| {
+                let _ = _window;
+                match event {
+                    TextFieldEvent::Changed => {
+                        let text = field.read(cx).text().to_string();
+                        if text.is_empty() {
+                            window_search.search.stop_search();
+                        } else {
+                            window_search.search.start_search(&text, cx);
+                        }
+                        cx.notify();
+                    }
+                    TextFieldEvent::Submitted => {}
+                    TextFieldEvent::EndedEditing => {}
+                }
+            },
+        )
+        .detach();
+        // Search view events: reveal hits in the normal browser.
+        let search_view_entity = this.search.view.clone();
+        cx.subscribe_in(
+            &search_view_entity,
+            window,
+            move |window_search, _search_view, event, _window, cx| {
+                window_search.search.route_event(event, cx);
             },
         )
         .detach();
@@ -171,11 +203,18 @@ impl Render for KeeperWindow {
         )
         .geometry(KEEPER_SHELL_GEOMETRY);
 
+        // Body: search results while searching, otherwise the browser view.
+        let body = if self.search.is_searching() {
+            self.search.view().clone().into_any_element()
+        } else {
+            self.browser.view.clone().into_any_element()
+        };
+
         let mut bottom_children: Vec<gpui::AnyElement> = vec![
             div().child(status).into_any_element(),
             div().flex_1().into_any_element(),
         ];
-        if view_mode == FileViewMode::Icons {
+        if view_mode == FileViewMode::Icons && !self.search.is_searching() {
             bottom_children.push(
                 chrome::icon_size_slider("keeper-icon-size", &self.browser.view, cx)
                     .into_any_element(),
@@ -191,14 +230,7 @@ impl Render for KeeperWindow {
             .role(WindowRole::Document)
             .toolbar(toolbar, height)
             .bottom_bar(bottom)
-            .child(
-                div()
-                    .flex_1()
-                    .min_h_0()
-                    .flex()
-                    .child(sidebar)
-                    .child(self.browser.view.clone()),
-            )
+            .child(div().flex_1().min_h_0().flex().child(sidebar).child(body))
     }
 }
 
@@ -254,7 +286,7 @@ impl KeeperWindow {
                 view_segments,
                 ToolbarItem::pop_down("action", "Action", action),
                 ToolbarItem::flexible_space("flexible-space"),
-                ToolbarItem::search("search", "Search", self.search_field.clone()),
+                ToolbarItem::search("search", "Search", self.search.field()),
             ],
         )
         .display_mode(ToolbarDisplayMode::IconOnly)
