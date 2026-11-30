@@ -17,6 +17,7 @@ use gpui::SharedString;
 use gpui::Styled;
 use gpui::Window;
 use silvestris::chrome::WindowFrame;
+use silvestris::controls::text_field::TextField;
 use silvestris::core::command::MenuModel;
 use silvestris::core::layout::ShellGeometry;
 use silvestris::core::layout::SidebarPreference;
@@ -31,10 +32,11 @@ use silvestris::toolbar::ToolbarDisplayMode;
 use silvestris::toolbar::ToolbarItem;
 use silvestris::toolbar::ToolbarSegment;
 use silvestris::window_role::WindowRole;
-use silvestris_controls::text_field::TextField;
+use silvestris_controls::path_control::LocationId;
 
 use crate::app::KeeperApp;
 use crate::browser::KeeperBrowser;
+use crate::sidebar::KeeperSidebar;
 
 /// Sidebar geometry estimated by the application. These are conservative app
 /// estimates, not HIG-mandated dimensions. `sidebar_rail` is zero so a hidden
@@ -57,10 +59,11 @@ const DEFAULT_SIDEBAR_WIDTH: f32 = 200.0;
 pub struct KeeperWindow {
     app: Rc<KeeperApp>,
     browser: KeeperBrowser,
-    sidebar_width: f32,
-    sidebar_expanded: bool,
+    sidebar: KeeperSidebar,
     search_field: Entity<TextField>,
     window_handle: AnyWindowHandle,
+    /// Last location synced to the sidebar, to avoid redundant updates.
+    last_synced_location: Option<SharedString>,
 }
 
 impl KeeperWindow {
@@ -73,29 +76,85 @@ impl KeeperWindow {
     ) -> Option<Self> {
         let browser = KeeperBrowser::new(app, window, cx, path)?;
         let window_handle = window.window_handle();
+        let sidebar = KeeperSidebar::new(app, cx);
         let search_field = cx.new(|cx| {
             let mut field = TextField::new(window, cx);
             field.set_placeholder("Search", cx);
             field
         });
-        Some(Self {
+        let mut this = Self {
             app: app.clone(),
             browser,
-            sidebar_width: DEFAULT_SIDEBAR_WIDTH,
-            sidebar_expanded: true,
+            sidebar,
             search_field,
             window_handle,
+            last_synced_location: None,
+        };
+        let app_clone = app.clone();
+        let source_list = this.sidebar.source_list.clone();
+        let model = this.browser.model.clone();
+        // Load provider places asynchronously, then install them on the
+        // sidebar. Discovery belongs on the background executor.
+        let places_task = app_clone.provider.places(cx);
+        cx.spawn(async move |this, cx| match places_task.await {
+            Ok(places) => {
+                let _ = this.update(cx, |window, cx| {
+                    window.sidebar.set_places(places, cx);
+                });
+            }
+            Err(error) => {
+                eprintln!("keeper: could not load sidebar places: {error}");
+            }
         })
+        .detach();
+        // Source-list selection navigates the browser to the selected place.
+        let app2 = app_clone.clone();
+        let model2 = model.clone();
+        cx.subscribe_in(
+            &source_list,
+            window,
+            move |_sidebar, source_list, event, window, cx| {
+                let _ = source_list;
+                let _ = window;
+                match event {
+                    silvestris_views::source_list::SourceListEvent::Selected(id) => {
+                        let location: LocationId = id.clone().into();
+                        let model = model2.clone();
+                        let app = app2.clone();
+                        model.update(cx, |model, cx| {
+                            model.navigate(location, cx);
+                        });
+                        let _ = app;
+                    }
+                    silvestris_views::source_list::SourceListEvent::Expanded { id, expanded } => {
+                        let _ = cx.update_entity(&source_list, |list, cx| {
+                            list.set_expanded(id, *expanded, cx);
+                        });
+                    }
+                    silvestris_views::source_list::SourceListEvent::Dropped { .. } => {}
+                    _ => {}
+                }
+            },
+        )
+        .detach();
+        Some(this)
     }
 }
 
 impl Render for KeeperWindow {
-    fn render(&mut self, _window: &mut Window, cx: &mut Context<Self>) -> impl IntoElement {
+    fn render(&mut self, window: &mut Window, cx: &mut Context<Self>) -> impl IntoElement {
         let model = self.browser.model.read(cx);
         let title = self.app.provider.label(model.location(), cx);
         let view_mode = model.view();
         let items = model.controller().read(cx).visible_items().len();
+        let location = model.location().clone();
         let _ = model;
+
+        // Keep the sidebar selection in sync with the browser location.
+        if self.last_synced_location.as_deref() != Some(&location) {
+            self.last_synced_location = Some(location.clone());
+            self.sidebar.sync_selection(&location, cx);
+        }
 
         let selected = self.browser.view.read(cx).targets(cx).len();
         let status = chrome::status_text(items, selected, None);
@@ -103,20 +162,17 @@ impl Render for KeeperWindow {
         let toolbar = Self::toolbar(self, cx);
         let height = toolbar.height(cx);
 
-        let sidebar_pref = SidebarPreference {
-            expanded: self.sidebar_expanded,
-            width: self.sidebar_width,
-        };
+        let sidebar_pref = self.sidebar.preference();
         let sidebar = Sidebar::new(
             "keeper-sidebar",
             sidebar_pref,
-            div(), // Task 5 populates the source list here.
+            self.sidebar.source_list.clone(),
             div(),
         )
         .geometry(KEEPER_SHELL_GEOMETRY);
 
         let mut bottom_children: Vec<gpui::AnyElement> = vec![
-            div().child(status.clone()).into_any_element(),
+            div().child(status).into_any_element(),
             div().flex_1().into_any_element(),
         ];
         if view_mode == FileViewMode::Icons {

@@ -26,6 +26,7 @@ mod app;
 mod browser;
 mod keeper_window;
 mod persistence;
+mod sidebar;
 
 /// Where a brand-new Keeper window opens: the provider's home location, or
 /// the current directory as a fallback.

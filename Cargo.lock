@@ -2768,6 +2768,7 @@ dependencies = [
  "serde_json",
  "silvestris",
  "silvestris-controls",
+ "silvestris-views",
 ]
 
 [[package]]
