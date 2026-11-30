@@ -14,6 +14,7 @@ use gpui::App;
 use gpui::AppContext;
 use gpui::Bounds;
 use gpui::Context;
+use gpui::Div;
 use gpui::Entity;
 use gpui::IntoElement;
 use gpui::ParentElement;
@@ -494,12 +495,7 @@ impl Render for KeeperWindow {
         )
         .geometry(KEEPER_SHELL_GEOMETRY);
 
-        // Body: search results while searching, otherwise the browser view.
-        let body = if self.search.is_searching() {
-            self.search.view().clone().into_any_element()
-        } else {
-            self.browser.view.clone().into_any_element()
-        };
+        let browser_column = self.browser_column(cx);
 
         let mut bottom_children: Vec<gpui::AnyElement> = vec![
             div().child(status).into_any_element(),
@@ -527,13 +523,40 @@ impl Render for KeeperWindow {
                 .role(WindowRole::Document)
                 .toolbar(toolbar, height)
                 .bottom_bar(bottom)
-                .child(div().flex_1().min_h_0().flex().child(sidebar).child(body)),
+                .child(
+                    div()
+                        .size_full()
+                        .flex()
+                        .child(sidebar)
+                        .child(browser_column),
+                ),
         )
         .into_any_element()
     }
 }
 
 impl KeeperWindow {
+    /// Everything beside the sidebar: search results while searching,
+    /// otherwise the browser, with the path bar below it when enabled.
+    fn browser_column(&self, cx: &App) -> Div {
+        let searching = self.search.is_searching();
+        let content = if searching {
+            self.search.view().into_any_element()
+        } else {
+            self.browser.view.clone().into_any_element()
+        };
+        let path_bar = (!searching && self.browser.view.read(cx).settings().path_bar)
+            .then(|| chrome::path_bar("keeper-path-bar", &self.browser.view, cx));
+        div()
+            .flex_1()
+            .min_w_0()
+            .min_h_0()
+            .flex()
+            .flex_col()
+            .child(div().flex_1().min_h_0().flex().flex_col().child(content))
+            .children(path_bar)
+    }
+
     /// Build the default Keeper toolbar: Back/Forward, view segments, Action
     /// pop-down, flexible space, Search.
     fn toolbar(&self, cx: &mut Context<Self>) -> Toolbar {
