@@ -1,0 +1,50 @@
+[workspace]
+
+[package]
+name = "keeper"
+version = "0.1.0"
+edition = "2021"
+rust-version = "1.98"
+publish = false
+description = "A basic Snow Leopard Finder lookalike built on Silvestris."
+
+[dependencies]
+silvestris = { git = "https://github.com/estyseesghosts/silvestris.git", rev = "9d07ad287774a89520db95276a56d4de065e95c6", default-features = false, features = [
+    "files",
+    "std-fs",
+    "preferences",
+    "go",
+    "source-code-pro",
+    "geist-sans",
+    "geist-mono",
+] }
+gpui = { git = "https://github.com/zed-industries/zed", rev = "6b720973027999bae402df23d469026f4cced988", default-features = false }
+gpui_platform = { git = "https://github.com/zed-industries/zed", rev = "6b720973027999bae402df23d469026f4cced988", default-features = false }
+serde = { version = "1", features = ["derive"] }
+serde_json = "1"
+
+[target.'cfg(target_os = "linux")'.dependencies]
+gpui_platform = { git = "https://github.com/zed-industries/zed", rev = "6b720973027999bae402df23d469026f4cced988", default-features = false, features = [
+    "wayland",
+    "x11",
+] }
+
+# `test-support` is a development-only capability: production features stay
+# narrow, while tests can use the Silvestris scenario harness.
+[dev-dependencies]
+silvestris = { git = "https://github.com/estyseesghosts/silvestris.git", rev = "9d07ad287774a89520db95276a56d4de065e95c6", default-features = false, features = [
+    "std-fs",
+    "go",
+    "source-code-pro",
+    "geist-sans",
+    "geist-mono",
+    "test-support",
+] }
+
+[profile.dev]
+debug = "line-tables-only"
+
+[profile.release]
+opt-level = 3
+lto = "thin"
+codegen-units = 1
