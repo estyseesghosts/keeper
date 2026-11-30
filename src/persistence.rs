@@ -1,6 +1,6 @@
 //! Persistent application state for Keeper.
 //!
-//! One versioned preferences document (`FinderPreferences`) lives in the app
+//! One versioned preferences document (`KeeperPreferences`) lives in the app
 //! config directory. It holds only genuinely app-global data: favorites,
 //! sidebar preference, saved toolbar layouts, the new-window default location
 //! and view mode, and the last preferences pane. Window/browser state (current
@@ -68,7 +68,7 @@ pub fn restoration_path() -> PathBuf {
 /// App-global preferences. `schema_version` is the first field so Silvestris
 /// can run ordered migrations; unknown fields are preserved by the store.
 #[derive(Clone, Debug, PartialEq, Serialize, Deserialize)]
-pub struct FinderPreferences {
+pub struct KeeperPreferences {
     #[serde(default = "default_schema")]
     pub schema_version: u32,
     /// User favorites, as resolved host paths, in user order.
@@ -77,7 +77,7 @@ pub struct FinderPreferences {
     pub sidebar: SidebarPreference,
     /// Saved toolbar layouts by toolbar key.
     pub toolbars: SavedToolbars,
-    /// Where a brand-new Finder window opens when none is configured.
+    /// Where a brand-new Keeper window opens when none is configured.
     pub default_location: Option<PathBuf>,
     /// Default view mode for new windows.
     pub default_view_mode: FileViewMode,
@@ -89,7 +89,7 @@ fn default_schema() -> u32 {
     SCHEMA_VERSION
 }
 
-impl Default for FinderPreferences {
+impl Default for KeeperPreferences {
     fn default() -> Self {
         Self {
             schema_version: SCHEMA_VERSION,
@@ -106,7 +106,7 @@ impl Default for FinderPreferences {
     }
 }
 
-impl Versioned for FinderPreferences {
+impl Versioned for KeeperPreferences {
     fn schema_version(&self) -> u32 {
         self.schema_version
     }
@@ -127,7 +127,7 @@ mod tests {
 
     #[test]
     fn default_preferences_have_schema_version_one() {
-        let prefs = FinderPreferences::default();
+        let prefs = KeeperPreferences::default();
         assert_eq!(prefs.schema_version, SCHEMA_VERSION);
         assert!(prefs.favorites.is_empty());
         assert!(prefs.sidebar.expanded);
@@ -138,7 +138,7 @@ mod tests {
 
     #[test]
     fn preferences_serialize_and_deserialize_round_trip() {
-        let mut prefs = FinderPreferences::default();
+        let mut prefs = KeeperPreferences::default();
         prefs
             .favorites
             .push(std::path::PathBuf::from("/Users/me/Documents"));
@@ -146,7 +146,7 @@ mod tests {
         prefs.last_preferences_pane = Some("general".into());
 
         let json = serde_json::to_string_pretty(&prefs).unwrap();
-        let restored: FinderPreferences = serde_json::from_str(&json).unwrap();
+        let restored: KeeperPreferences = serde_json::from_str(&json).unwrap();
         assert_eq!(restored, prefs);
         assert_eq!(restored.schema_version, SCHEMA_VERSION);
         assert_eq!(restored.favorites.len(), 1);
@@ -160,7 +160,7 @@ mod tests {
         std::fs::write(&path, "{ not valid json").unwrap();
 
         let (store, loaded) =
-            Store::<FileStorage>::open_versioned::<FinderPreferences>(&path, MIGRATIONS);
+            Store::<FileStorage>::open_versioned::<KeeperPreferences>(&path, MIGRATIONS);
         match loaded {
             Loaded::Malformed { error, .. } => {
                 assert!(!error.is_empty());
@@ -170,7 +170,7 @@ mod tests {
         }
 
         // Writing must refuse to clobber the corrupt file.
-        let err = store.save(&FinderPreferences::default()).unwrap_err();
+        let err = store.save(&KeeperPreferences::default()).unwrap_err();
         assert!(err.to_string().contains("refusing to overwrite"));
 
         // The corrupt file is left intact.
@@ -179,16 +179,16 @@ mod tests {
     }
 }
 
-/// Persists toolbar layouts in `FinderPreferences.toolbars` instead of the
+/// Persists toolbar layouts in `KeeperPreferences.toolbars` instead of the
 /// process-local `MemoryToolbars`. One instance is shared by every window so
 /// toolbar customization survives restart.
 #[derive(Clone)]
 pub struct PreferencesToolbars {
-    preferences: Entity<Preferences<FinderPreferences>>,
+    preferences: Entity<Preferences<KeeperPreferences>>,
 }
 
 impl PreferencesToolbars {
-    pub fn new(preferences: Entity<Preferences<FinderPreferences>>) -> Self {
+    pub fn new(preferences: Entity<Preferences<KeeperPreferences>>) -> Self {
         Self { preferences }
     }
 }

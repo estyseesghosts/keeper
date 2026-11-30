@@ -1,8 +1,8 @@
 //! Application-wide shared services for Keeper.
 //!
-//! One `FinderApp` is created at startup and owns the provider, operation
+//! One `KeeperApp` is created at startup and owns the provider, operation
 //! queue, operation presenter, preferences document and restoration path.
-//! Every `FinderWindow` borrows it; closing a window never drops the shared
+//! Every `KeeperWindow` borrows it; closing a window never drops the shared
 //! services.
 
 use std::path::PathBuf;
@@ -18,11 +18,11 @@ use silvestris::operations::OperationQueue;
 use silvestris::operations::OperationQueueEvent;
 use silvestris::prefs::Preferences;
 
-use crate::persistence::{preferences_path, FinderPreferences, PreferencesToolbars, MIGRATIONS};
+use crate::persistence::{preferences_path, KeeperPreferences, PreferencesToolbars, MIGRATIONS};
 
-/// The single owner of every service shared across Finder windows.
+/// The single owner of every service shared across Keeper windows.
 #[derive(Clone)]
-pub struct FinderApp {
+pub struct KeeperApp {
     /// Standard filesystem provider, shared by every window's browser model.
     pub provider: Rc<StdFsProvider>,
     /// Operation queue. Outlives every window so in-flight operations survive
@@ -33,12 +33,12 @@ pub struct FinderApp {
     pub presenter: Entity<OperationPresenter>,
     /// Typed preferences document. Saved through `PreferencesToolbars` and
     /// bound directly to preference controls.
-    pub preferences: Entity<Preferences<FinderPreferences>>,
+    pub preferences: Entity<Preferences<KeeperPreferences>>,
     /// Path to the window restoration snapshot.
     pub restoration_path: PathBuf,
 }
 
-impl FinderApp {
+impl KeeperApp {
     /// Create the shared services at startup.
     pub fn new(cx: &mut App) -> Self {
         let restoration_path = crate::persistence::restoration_path();

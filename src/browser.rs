@@ -1,10 +1,10 @@
 //! A window-local file browser: one model, one view, one command registry.
 //!
-//! `FinderBrowser` is the window's only source of truth for location,
+//! `KeeperBrowser` is the window's only source of truth for location,
 //! history, view mode, sort and selection. It owns a `FileBrowserModel` and a
 //! `FileBrowserView`, installs Silvestris's browser commands into a
 //! window-local `CommandRegistry`, and exposes descriptor capture/apply for
-//! restoration. One `FinderWindow` owns exactly one `FinderBrowser`; there
+//! restoration. One `KeeperWindow` owns exactly one `KeeperBrowser`; there
 //! are no tabs in this pass.
 
 use std::path::Path;
@@ -29,25 +29,25 @@ use silvestris::file_browser::RestoredLocation;
 use silvestris::file_browser::StdFsProvider;
 use silvestris::operations::OperationRequest;
 
-use crate::app::FinderApp;
+use crate::app::KeeperApp;
 
 /// One window's browser.
-pub struct FinderBrowser {
+pub struct KeeperBrowser {
     pub model: Entity<FileBrowserModel>,
     pub view: Entity<FileBrowserView>,
     pub registry: Entity<CommandRegistry>,
     _subscriptions: Vec<Subscription>,
-    app: Rc<FinderApp>,
+    app: Rc<KeeperApp>,
     /// Handle of the window this browser belongs to, so operations report
     /// progress against the correct window.
     owner: AnyWindowHandle,
 }
 
-impl FinderBrowser {
+impl KeeperBrowser {
     /// Open `path` in a new browser. Returns `None` when the provider cannot
     /// resolve the path to a location.
     pub fn new(
-        app: &Rc<FinderApp>,
+        app: &Rc<KeeperApp>,
         window: &mut Window,
         cx: &mut App,
         path: &Path,
@@ -92,7 +92,7 @@ impl FinderBrowser {
 
     /// Build the view options: multiple selection, drops, and a rename
     /// callback that submits through the shared operation queue.
-    fn view_options(app: Rc<FinderApp>, owner: AnyWindowHandle) -> FileBrowserViewOptions {
+    fn view_options(app: Rc<KeeperApp>, owner: AnyWindowHandle) -> FileBrowserViewOptions {
         let rename_app = app.clone();
         let rename_owner = owner;
         FileBrowserViewOptions::new()
@@ -123,7 +123,7 @@ impl FinderBrowser {
     /// commands a later task owns (Home, open, reveal, Go to Folder, Undo)
     /// are narrow placeholders that report "not implemented" rather than
     /// doing something incorrect.
-    fn command_options(app: Rc<FinderApp>) -> BrowserCommandOptions {
+    fn command_options(app: Rc<KeeperApp>) -> BrowserCommandOptions {
         let mut options = BrowserCommandOptions::new();
         if let Some(home) = app.provider.home() {
             options = options.home(home);
@@ -160,7 +160,7 @@ impl FinderBrowser {
     /// Route `FileBrowserViewEvent`s through named handling code. A fallback
     /// arm covers `#[non_exhaustive]` events this pass does not handle.
     fn route_event(
-        app: &Rc<FinderApp>,
+        app: &Rc<KeeperApp>,
         owner: AnyWindowHandle,
         _view: &Entity<FileBrowserView>,
         event: &FileBrowserViewEvent,

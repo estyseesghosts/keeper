@@ -1,6 +1,6 @@
 # Keeper
 
-A basic Snow Leopard Finder lookalike built on Silvestris (pinned to
+A basic Snow Leopard-style file manager built on Silvestris (pinned to
 `9d07ad287774a89520db95276a56d4de065e95c6`).
 
 ## Golden rules
@@ -37,19 +37,19 @@ Key conventions applied here:
 - Prefer `expect` over `unwrap`; avoid casual `unwrap()` on recoverable
   failures. Use pattern matching over check-then-unwrap.
 - `#[non_exhaustive]` matches include a fallback arm.
-- Name leaf modules after their primary user-defined item (e.g. `browser.rs`
-  owns `FinderBrowser`).
+- Name leaf modules after their primary user-defined item (e.g.
+  `keeper_window.rs` owns `KeeperWindow`).
 
 ## Source layout
 
 ```
-finder/
+keeper/
 ├── Cargo.toml
 ├── AGENTS.md
 └── src/
     ├── main.rs
     ├── app.rs
-    ├── finder_window.rs
+    ├── keeper_window.rs
     ├── browser.rs
     ├── sidebar.rs
     ├── toolbar.rs

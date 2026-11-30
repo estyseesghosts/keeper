@@ -1,54 +1,54 @@
-//! Keeper: a basic Snow Leopard Finder lookalike built on Silvestris.
+//! Keeper: a basic Snow Leopard-style file manager built on Silvestris.
 
-use gpui::div;
 use gpui::px;
 use gpui::size;
 use gpui::App;
 use gpui::AppContext;
 use gpui::Bounds;
-use gpui::Context;
 use gpui::IntoElement;
-use gpui::ParentElement;
 use gpui::Render;
 use gpui::Window;
 use silvestris::chrome::WindowFrame;
+use silvestris::file_browser::FileProvider;
 use silvestris::host;
 use silvestris::window_controller;
 use silvestris::window_controller::WindowRequest;
 use silvestris::window_role::WindowRole;
 use silvestris::ThemePreference;
+use std::path::PathBuf;
 use std::rc::Rc;
 
-use crate::app::FinderApp;
+use crate::app::KeeperApp;
+use crate::browser::KeeperBrowser;
+use crate::keeper_window::KeeperWindow;
 
 mod app;
 mod browser;
+mod keeper_window;
 mod persistence;
 
-/// The first window is a placeholder: it proves the facade, the window
-/// controller and the Aqua frame all come up. The browser arrives in a later
-/// task. It holds a reference to the shared services so they stay alive for
-/// the process.
-struct PlaceholderWindow {
-    _app: Rc<FinderApp>,
+/// Where a brand-new Keeper window opens: the provider's home location, or
+/// the current directory as a fallback.
+fn default_location(app: &KeeperApp) -> PathBuf {
+    app.provider
+        .home()
+        .and_then(|location| app.provider.resolve(&location))
+        .unwrap_or_else(|| std::env::current_dir().unwrap_or_default())
 }
 
-impl Render for PlaceholderWindow {
-    fn render(&mut self, _window: &mut Window, _cx: &mut Context<Self>) -> impl IntoElement {
-        WindowFrame::new("Keeper")
-            .role(WindowRole::Document)
-            .child(div().child("Keeper"))
-    }
-}
-
-fn open_placeholder(cx: &mut App, app: Rc<FinderApp>) {
+fn open_keeper_window(cx: &mut App, app: &Rc<KeeperApp>) {
+    let path = default_location(app);
     let request = WindowRequest::new(
         WindowRole::Document,
         "Keeper",
         Bounds::centered(None, size(px(820.), px(520.)), cx),
     );
-    let opened = window_controller::open(request, cx, |_id, _window, cx| {
-        cx.new(|_| PlaceholderWindow { _app: app })
+    let opened = window_controller::open(request, cx, |_id, window, cx| {
+        cx.new(|cx| {
+            KeeperWindow::new(app, window, cx, &path)
+                .or_else(|| KeeperWindow::new(app, window, cx, std::path::Path::new("")))
+                .expect("a Keeper window opens")
+        })
     });
     if let Err(error) = opened {
         eprintln!("could not open the Keeper window: {error:#}");
@@ -63,8 +63,8 @@ fn main() {
             return;
         }
         host::install_platform(cx);
-        let app = Rc::new(FinderApp::new(cx));
-        open_placeholder(cx, app);
+        let app = Rc::new(KeeperApp::new(cx));
+        open_keeper_window(cx, &app);
         cx.activate(true);
     });
 }
