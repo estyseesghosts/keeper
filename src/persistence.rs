@@ -98,7 +98,8 @@ impl Default for KeeperPreferences {
             favorites: Vec::new(),
             sidebar: SidebarPreference {
                 expanded: true,
-                width: 200.0,
+                // Keeper's visual estimate for the default window width.
+                width: 150.0,
             },
             toolbars: SavedToolbars::new(),
             default_location: None,
@@ -134,7 +135,7 @@ mod tests {
         assert_eq!(prefs.schema_version, SCHEMA_VERSION);
         assert!(prefs.favorites.is_empty());
         assert!(prefs.sidebar.expanded);
-        assert_eq!(prefs.sidebar.width, 200.0);
+        assert_eq!(prefs.sidebar.width, 150.0);
         assert_eq!(prefs.default_view_mode, FileViewMode::List);
         assert!(!prefs.show_hidden);
         assert!(prefs.last_preferences_pane.is_none());

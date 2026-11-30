@@ -62,13 +62,13 @@ use crate::menus;
 use crate::search::KeeperSearch;
 use crate::sidebar::KeeperSidebar;
 
-/// Sidebar geometry estimated by the application. These are conservative app
+/// Sidebar geometry estimated by the application. These are Keeper's visual
 /// estimates, not HIG-mandated dimensions. `sidebar_rail` is zero so a hidden
 /// sidebar becomes hidden rather than a Lotus-style icon rail.
 const KEEPER_SHELL_GEOMETRY: ShellGeometry = ShellGeometry {
     sidebar_rail: 0.0,
-    sidebar_min: 160.0,
-    sidebar_max: 400.0,
+    sidebar_min: 120.0,
+    sidebar_max: 320.0,
     inspector_rail: 0.0,
     inspector_min: 0.0,
     inspector_max: 0.0,
@@ -207,8 +207,8 @@ pub struct KeeperWindow {
     pending_menu: Option<(Vec<MenuEntry>, gpui::Point<gpui::Pixels>)>,
     /// Open context menu, kept alive while displayed.
     context_menu: Option<Entity<PopupMenu>>,
-    /// Last captured sidebar width, for restoration.
-    sidebar_width: Option<f32>,
+    /// Last captured sidebar width, to avoid redundant captures.
+    last_captured_sidebar_width: Option<f32>,
     /// Event reactions that live exactly as long as the window.
     _subscriptions: Vec<Subscription>,
 }
@@ -255,7 +255,7 @@ impl KeeperWindow {
         initial: InitialState,
     ) -> Self {
         let mut browser = KeeperBrowser::new(app, window, cx, location);
-        let sidebar_width = match &initial {
+        let restored_sidebar_width = match &initial {
             InitialState::New => {
                 let preferences = app.preferences.read(cx).value();
                 let view_mode = preferences.default_view_mode;
@@ -273,7 +273,7 @@ impl KeeperWindow {
                 descriptor.sidebar_width
             }
         };
-        let sidebar = KeeperSidebar::new(app, cx);
+        let sidebar = KeeperSidebar::new(app, restored_sidebar_width, cx);
         let search = KeeperSearch::new(app, &browser, window, cx)
             .expect("the standard filesystem provider supports search");
         let info_panel = Rc::new(RefCell::new(InfoPanel::new(app, browser.view(), cx)));
@@ -288,8 +288,7 @@ impl KeeperWindow {
 
         let subscriptions = vec![
             cx.subscribe_in(&sidebar.source_list, window, |this, _, event, _, cx| {
-                let model = this.browser.model.clone();
-                this.sidebar.route_event(event, model, cx);
+                this.sidebar.route_event(event, &this.browser.model, cx);
             }),
             cx.subscribe_in(&search.field(), window, |this, field, event, _, cx| {
                 this.search_field_event(field, event, cx);
@@ -302,6 +301,11 @@ impl KeeperWindow {
             }),
             // Render captures the descriptor, so a view change only redraws.
             cx.observe(&browser.view, |_, _, cx| cx.notify()),
+            // Favorites can change in another window or in Preferences.
+            cx.observe(&app.preferences, |this, _, cx| {
+                this.sidebar.reload_favorites(cx);
+                cx.notify();
+            }),
             // The global menu bar shows the active window's commands.
             cx.observe_window_activation(window, |this, window, cx| {
                 if window.is_window_active() {
@@ -326,7 +330,7 @@ impl KeeperWindow {
             last_captured_view_mode: None,
             pending_menu: None,
             context_menu: None,
-            sidebar_width,
+            last_captured_sidebar_width: None,
             _subscriptions: subscriptions,
         };
         this.record_content_descriptor(cx);
@@ -367,6 +371,8 @@ impl KeeperWindow {
                 // Failure means the window closed before the places arrived.
                 let _ = this.update(cx, |window, cx| {
                     window.sidebar.set_places(places, cx);
+                    let location = window.browser.model.read(cx).location().clone();
+                    window.sidebar.sync_selection(&location, cx);
                 });
             }
             Err(error) => {
@@ -431,7 +437,7 @@ impl KeeperWindow {
             Some(d) => d,
             None => return,
         };
-        descriptor.sidebar_width = self.sidebar_width;
+        descriptor.sidebar_width = Some(self.sidebar.preference().width);
         descriptor.toolbar = self.app.toolbars().load("keeper-toolbar", cx);
         let content = ContentDescriptor::new(
             crate::restoration::KIND,
@@ -461,11 +467,11 @@ impl Render for KeeperWindow {
         let sidebar_pref = self.sidebar.preference();
         let dirty = self.last_synced_location.as_deref() != Some(&location)
             || self.last_captured_view_mode.as_ref() != Some(&view_mode)
-            || self.sidebar_width.as_ref() != Some(&sidebar_pref.width);
+            || self.last_captured_sidebar_width != Some(sidebar_pref.width);
         if dirty {
             self.last_synced_location = Some(location.clone());
             self.last_captured_view_mode = Some(view_mode);
-            self.sidebar_width = Some(sidebar_pref.width);
+            self.last_captured_sidebar_width = Some(sidebar_pref.width);
             self.record_content_descriptor(cx);
         }
 
@@ -493,7 +499,17 @@ impl Render for KeeperWindow {
             self.sidebar.source_list.clone(),
             div(),
         )
-        .geometry(KEEPER_SHELL_GEOMETRY);
+        .geometry(KEEPER_SHELL_GEOMETRY)
+        .on_change({
+            let this = cx.weak_entity();
+            move |preference, _, cx| {
+                // Failure means the window is closing.
+                let _ = this.update(cx, |this, cx| {
+                    this.sidebar.set_preference(*preference, cx);
+                    cx.notify();
+                });
+            }
+        });
 
         let browser_column = self.browser_column(cx);
 

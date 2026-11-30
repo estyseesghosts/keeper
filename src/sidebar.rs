@@ -1,116 +1,129 @@
 //! Provider-driven source list and favorites model.
 //!
-//! The sidebar shows the provider's places (Devices, Shared, Places, Search
-//! For) plus the user's ordered favorites, and keeps its selection in sync
-//! with the browser's current location.
+//! The sidebar shows the provider's places (Devices, Shared, Places) plus the
+//! user's ordered favorites, and keeps its selection in sync with the
+//! browser's current location. `KeeperSidebar` is the single owner of
+//! source-list behaviour; the window only forwards events to it.
 
+use std::path::Path;
+use std::path::PathBuf;
 use std::rc::Rc;
 
 use gpui::App;
 use gpui::AppContext;
 use gpui::Entity;
-use gpui::SharedString;
-use gpui::Window;
 use silvestris::core::layout::SidebarPreference;
+use silvestris::file_browser;
 use silvestris::file_browser::Favorites;
+use silvestris::file_browser::FileBrowserModel;
 use silvestris::file_browser::FilePlace;
 use silvestris::file_browser::FileProvider;
 use silvestris::file_browser::PlaceSection;
-use silvestris::file_browser::StdFsProvider;
-use silvestris::sidebar::Sidebar;
+use silvestris::icons;
 use silvestris_controls::path_control::LocationId;
 use silvestris_views::source_list::SourceList;
 use silvestris_views::source_list::SourceListEvent;
+use silvestris_views::source_list::SourceListStyle;
 
 use crate::app::KeeperApp;
+
+/// Side of a source-list icon, in logical pixels.
+const ICON_SIZE: f32 = 16.0;
 
 /// One window's source list: provider places plus user favorites.
 pub struct KeeperSidebar {
     pub source_list: Entity<SourceList>,
     app: Rc<KeeperApp>,
-    /// Provider places (Devices, Shared, Places, Search For).
+    /// Provider places, as discovered.
     places: Vec<FilePlace>,
     /// User favorites, in user order.
     favorites: Favorites,
-    /// Currently selected row id, if any.
-    selected_row: Option<SharedString>,
-    /// Sidebar width from preferences.
-    width: f32,
-    /// Whether the sidebar is expanded.
-    expanded: bool,
+    /// The host paths `favorites` was built from, to notice changes made
+    /// elsewhere.
+    favorite_paths: Vec<PathBuf>,
+    /// This window's width and visibility.
+    preference: SidebarPreference,
 }
 
 impl KeeperSidebar {
-    /// Create the sidebar and load persisted favorites.
-    pub fn new(app: &Rc<KeeperApp>, cx: &mut App) -> Self {
-        let source_list = cx.new(|cx| SourceList::new(vec![], cx).expect("source list creates"));
-        let favorites = Self::load_favorites(app, cx);
-        let prefs = cx.read_entity(&app.preferences, |prefs, _| prefs.value().clone());
-        Self {
+    /// Create the sidebar and load persisted favorites. `restored_width` wins
+    /// over the saved width for new windows.
+    pub fn new(app: &Rc<KeeperApp>, restored_width: Option<f32>, cx: &mut App) -> Self {
+        let source_list = cx.new(|cx| {
+            SourceList::new(Vec::new(), cx).expect("an empty source list has no duplicate ids")
+        });
+        source_list.update(cx, |list, cx| {
+            list.style(SourceListStyle::Primary, cx);
+            list.set_icon_renderer(icons::source_renderer(ICON_SIZE), cx);
+        });
+        let mut preference = app.preferences.read(cx).value().sidebar;
+        if let Some(width) = restored_width {
+            preference.width = width;
+        }
+        let mut sidebar = Self {
             source_list,
             app: app.clone(),
             places: Vec::new(),
-            favorites,
-            selected_row: None,
-            width: prefs.sidebar.width,
-            expanded: prefs.sidebar.expanded,
-        }
+            favorites: Favorites::default(),
+            favorite_paths: Vec::new(),
+            preference,
+        };
+        sidebar.reload_favorites(cx);
+        sidebar
     }
 
-    /// Load persisted favorites from preferences as resolved host paths.
-    fn load_favorites(app: &Rc<KeeperApp>, cx: &App) -> Favorites {
-        let favorites =
-            cx.read_entity(&app.preferences, |prefs, _| prefs.value().favorites.clone());
-        let mut result = Favorites::default();
-        for path in favorites {
-            let Some(location) = app.provider.location_for(&path) else {
-                continue;
-            };
-            let label = app.provider.label(&location, cx);
-            let icon = app.provider.location_icon(&location);
-            let place = FilePlace::new(location, label, icon, PlaceSection::Places);
-            result.add(place);
+    /// Take in favorites saved by this or another window. Does nothing when
+    /// they have not changed.
+    pub fn reload_favorites(&mut self, cx: &mut App) {
+        let paths = self.app.preferences.read(cx).value().favorites.clone();
+        if paths == self.favorite_paths {
+            return;
         }
-        result
+        let places: Vec<FilePlace> = paths
+            .iter()
+            .filter_map(|path| self.favorite_place(path, cx))
+            .collect();
+        self.favorites = Favorites::new(places);
+        self.favorite_paths = paths;
+        self.rebuild(cx);
     }
 
-    /// Merge provider places and favorites, de-duplicating by location, and
-    /// write the result to the source list.
+    fn favorite_place(&self, path: &Path, cx: &App) -> Option<FilePlace> {
+        let location = self.app.provider.location_for(path)?;
+        let label = self.app.provider.label(&location, cx);
+        let icon = self.app.provider.location_icon(&location);
+        Some(FilePlace::new(location, label, icon, PlaceSection::Places))
+    }
+
+    /// Merge provider places and favorites and write them to the source list.
     pub fn rebuild(&mut self, cx: &mut App) {
-        let mut merged: Vec<FilePlace> = self.places.clone();
-        for place in self.favorites.places() {
-            if !merged.iter().any(|p| p.id == place.id) {
-                merged.push(place.clone());
-            }
-        }
-        let nodes = silvestris::file_browser::place_nodes(&merged);
-        let _ = cx.update_entity(&self.source_list, |list, cx| {
+        let mut merged = self.places.clone();
+        merged.extend_from_slice(self.favorites.places());
+        // `place_nodes` keeps the first of two places at one location.
+        let nodes = file_browser::place_nodes(&merged);
+        self.source_list.update(cx, |list, cx| {
             if let Err(error) = list.replace(nodes, cx) {
                 eprintln!("keeper: could not replace source-list nodes: {error}");
             }
         });
     }
 
-    /// Replace the provider places (called when the async places load
-    /// completes) and rebuild the source list.
+    /// Replace the provider places and rebuild the source list.
     pub fn set_places(&mut self, places: Vec<FilePlace>, cx: &mut App) {
         self.places = places;
         self.rebuild(cx);
     }
 
-    /// Add a favorite at `path`. Persists immediately.
-    pub fn add_favorite(&mut self, path: &std::path::Path, cx: &mut App) -> bool {
-        let Some(location) = self.app.provider.location_for(path) else {
+    /// Add a favorite at `path`. Returns `false` when the location is already
+    /// listed. Persists immediately.
+    pub fn add_favorite(&mut self, path: &Path, cx: &mut App) -> bool {
+        let Some(place) = self.favorite_place(path, cx) else {
             return false;
         };
-        let label = self.app.provider.label(&location, cx);
-        let icon = self.app.provider.location_icon(&location);
-        let place = FilePlace::new(location.clone(), label, icon, PlaceSection::Places);
-        if !self.favorites.add(place) {
+        if self.places.iter().any(|known| known.id == place.id) || !self.favorites.add(place) {
             return false;
         }
         self.persist_favorites(cx);
-        self.rebuild(cx);
         true
     }
 
@@ -119,117 +132,86 @@ impl KeeperSidebar {
         let removed = self.favorites.remove(location).is_some();
         if removed {
             self.persist_favorites(cx);
-            self.rebuild(cx);
         }
         removed
     }
 
-    /// Move favorite `id` to `index` (reorder). Persists immediately.
-    pub fn reorder_favorite(&mut self, id: &LocationId, index: usize, cx: &mut App) -> bool {
-        if !self.favorites.move_to(id, index) {
-            return false;
-        }
-        self.persist_favorites(cx);
-        self.rebuild(cx);
-        true
-    }
-
-    /// Persist favorites as resolved host paths.
-    fn persist_favorites(&self, cx: &mut App) {
-        let paths: Vec<std::path::PathBuf> = self
+    /// Persist favorites as host paths, then rebuild.
+    fn persist_favorites(&mut self, cx: &mut App) {
+        let paths: Vec<PathBuf> = self
             .favorites
             .places()
             .iter()
             .filter_map(|place| self.app.provider.resolve(&place.id))
             .collect();
-        let _ = cx.update_entity(&self.app.preferences, |prefs, cx| {
-            prefs.set(
-                "favorites",
-                |value| {
-                    value.favorites = paths.clone();
-                },
-                cx,
-            )
+        // Set before saving, so the preference observers see nothing new here.
+        self.favorite_paths = paths.clone();
+        let saved = self.app.preferences.update(cx, |preferences, cx| {
+            preferences.set("favorites", |value| value.favorites = paths, cx)
         });
-        let _ = paths;
+        if let Err(error) = saved {
+            eprintln!("keeper: could not save favorites: {error}");
+        }
+        self.rebuild(cx);
     }
 
-    /// Route `SourceListEvent`s. Selection navigates the browser to the
-    /// selected place. A fallback arm covers `#[non_exhaustive]` events.
+    /// Apply a width or visibility change, and keep it for new windows.
+    pub fn set_preference(&mut self, preference: SidebarPreference, cx: &mut App) {
+        if preference == self.preference {
+            return;
+        }
+        self.preference = preference;
+        let saved = self.app.preferences.update(cx, |preferences, cx| {
+            preferences.set("sidebar", |value| value.sidebar = preference, cx)
+        });
+        if let Err(error) = saved {
+            eprintln!("keeper: could not save the sidebar preference: {error}");
+        }
+    }
+
+    /// This window's width and visibility.
+    #[must_use]
+    pub fn preference(&self) -> SidebarPreference {
+        self.preference
+    }
+
+    /// Selecting a row navigates the browser; disclosure expands a section.
     pub fn route_event(
         &mut self,
         event: &SourceListEvent,
-        model: Entity<silvestris::file_browser::FileBrowserModel>,
+        model: &Entity<FileBrowserModel>,
         cx: &mut App,
     ) {
         match event {
             SourceListEvent::Selected(id) => {
-                // The source-list row id is the location id serialized as a
-                // string; rebuild it as a LocationId and navigate.
+                // A row id is the location id of its place.
                 let location: LocationId = id.clone().into();
-                let model = model.clone();
-                model.update(cx, |model, cx| {
-                    model.navigate(location, cx);
-                });
-                self.selected_row = Some(id.into());
+                model.update(cx, |model, cx| model.navigate(location, cx));
             }
             SourceListEvent::Expanded { id, expanded } => {
-                let _ = cx.update_entity(&self.source_list, |list, cx| {
-                    list.set_expanded(id, *expanded, cx);
-                });
+                self.source_list
+                    .update(cx, |list, cx| list.set_expanded(id, *expanded, cx));
             }
-            SourceListEvent::Dropped { .. } => {
-                // Drops are handled by the window (favorite add / plan_drop).
-            }
+            SourceListEvent::Dropped { .. } => {}
+            // A new event is ignored until it is given a meaning here.
             _ => {}
         }
     }
 
-    /// Sync the sidebar selection with the browser's current location: select
-    /// the row whose location exactly matches, otherwise clear the selection.
+    /// Select the row whose location is exactly `location`, otherwise clear
+    /// the selection.
     pub fn sync_selection(&mut self, location: &LocationId, cx: &mut App) {
-        let mut matched = None;
-        for place in self
-            .favorites
-            .places()
+        let listed = self
+            .places
             .iter()
-            .cloned()
-            .chain(self.places.iter().cloned())
-        {
-            if &place.id == location {
-                matched = Some(place.id.clone());
-                break;
+            .chain(self.favorites.places())
+            .any(|place| &place.id == location);
+        self.source_list.update(cx, |list, cx| {
+            if !listed {
+                list.clear_selection(cx);
+            } else if list.state().selected() != Some(location.as_ref()) {
+                list.select(location.as_ref(), cx);
             }
-        }
-        match matched {
-            Some(id) if self.selected_row.as_deref() != Some(id.as_str()) => {
-                self.selected_row = Some(id.clone());
-                let _ = cx.update_entity(&self.source_list, |list, cx| {
-                    list.select(&id, cx);
-                });
-            }
-            None if self.selected_row.is_some() => {
-                self.selected_row = None;
-                let _ = cx.update_entity(&self.source_list, |list, cx| {
-                    list.clear_selection(cx);
-                });
-            }
-            _ => {}
-        }
-    }
-
-    /// The source list entity the window renders.
-    #[must_use]
-    pub fn source_list(&self) -> Entity<SourceList> {
-        self.source_list.clone()
-    }
-
-    /// Sidebar preference for the window frame.
-    #[must_use]
-    pub fn preference(&self) -> SidebarPreference {
-        SidebarPreference {
-            expanded: self.expanded,
-            width: self.width,
-        }
+        });
     }
 }
