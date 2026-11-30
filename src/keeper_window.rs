@@ -188,6 +188,34 @@ pub fn open_default(app: &Rc<KeeperApp>, cx: &mut App) {
     .detach();
 }
 
+/// The commands of a browser context menu. The registry decides which are
+/// enabled.
+fn context_menu_entries(on_item: bool, several: bool) -> Vec<MenuEntry> {
+    let command = |id: &str| MenuEntry::Command(CommandId::new(id));
+    if !on_item {
+        return vec![
+            command(commands::NEW_FOLDER),
+            command(commands::PASTE),
+            command(commands::REFRESH),
+        ];
+    }
+    let mut entries = vec![command(commands::OPEN), command(commands::REVEAL)];
+    if !several {
+        entries.push(command(commands::RENAME));
+    }
+    entries.extend([
+        MenuEntry::Separator,
+        command(commands::COPY),
+        command(commands::CUT),
+        command(commands::DUPLICATE),
+        command(commands::TRASH),
+        MenuEntry::Separator,
+        command(commands::COPY_PATH),
+        command(crate::commands::INFO),
+    ]);
+    entries
+}
+
 /// One Keeper window: toolbar, source-list sidebar, browser body, status bar.
 pub struct KeeperWindow {
     id: AppWindowId,
@@ -508,24 +536,8 @@ impl KeeperWindow {
         let FileBrowserViewEvent::ContextMenu { target, position } = event else {
             return;
         };
-        let ids: &[&str] = if target.is_some() {
-            &[
-                commands::OPEN,
-                commands::REVEAL,
-                commands::RENAME,
-                commands::COPY,
-                commands::CUT,
-                commands::COPY_PATH,
-                commands::TRASH,
-                crate::commands::INFO,
-            ]
-        } else {
-            &[commands::NEW_FOLDER, commands::PASTE]
-        };
-        let entries = ids
-            .iter()
-            .map(|id| MenuEntry::Command(CommandId::new(*id)))
-            .collect();
+        let several = self.browser.view.read(cx).targets(cx).len() > 1;
+        let entries = context_menu_entries(target.is_some(), several);
         self.pending_menu = Some((entries, *position));
         cx.notify();
     }
@@ -629,7 +641,8 @@ impl Render for KeeperWindow {
             .px(px(8.))
             .children(bottom_children);
 
-        CommandScope::new(
+        let context_menu = self.context_menu.clone();
+        let scope = CommandScope::new(
             "keeper-commands",
             menus::KEY_CONTEXT,
             self.browser.registry.clone(),
@@ -646,8 +659,12 @@ impl Render for KeeperWindow {
                         .child(sidebar)
                         .child(browser_column),
                 ),
-        )
-        .into_any_element()
+        );
+        div()
+            .size_full()
+            .child(scope)
+            .children(context_menu)
+            .into_any_element()
     }
 }
 

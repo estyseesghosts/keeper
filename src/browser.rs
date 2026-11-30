@@ -9,7 +9,6 @@
 
 use std::path::Path;
 use std::rc::Rc;
-use std::sync::Arc;
 
 use gpui::AnyWindowHandle;
 use gpui::App;
@@ -38,7 +37,7 @@ use silvestris_controls::path_control::LocationId;
 use crate::app::KeeperApp;
 use crate::go_to_folder;
 use crate::keeper_window;
-use crate::operations::OperationCoordinator;
+use crate::operations;
 
 /// One window's browser.
 pub struct KeeperBrowser {
@@ -54,8 +53,6 @@ pub struct KeeperBrowser {
     transient_layer: Entity<TransientLayer>,
     /// Go to Folder entry, created once and reused.
     location_entry: Entity<LocationEntry>,
-    /// Coordinates file operations for this window.
-    coordinator: OperationCoordinator,
 }
 
 impl KeeperBrowser {
@@ -99,24 +96,15 @@ impl KeeperBrowser {
             Ok(following) => subscriptions.push(following),
             Err(error) => eprintln!("keeper: could not install browser commands: {error}"),
         }
-        let coordinator = OperationCoordinator::new(&app, registry.clone(), cx);
         let view_app = app.clone();
         let route_model = model.clone();
         let route_view = view.clone();
         subscriptions.push(cx.subscribe(&view, move |view, event, cx| {
             let app = view_app.clone();
-            let _owner = owner;
             let _ = view;
             match event {
                 FileBrowserViewEvent::Dropped(request) => {
-                    let Some(backend) = app.provider.operation_backend() else {
-                        return;
-                    };
-                    let id = app.queue.update(cx, |queue, cx| {
-                        queue.submit(request.clone(), Arc::clone(&backend), cx)
-                    });
-                    app.presenter
-                        .update(cx, |presenter, _| presenter.set_owner(id, _owner));
+                    operations::submit(&app, request.clone(), owner, cx);
                 }
                 FileBrowserViewEvent::DropRejected(rejection) => {
                     eprintln!("keeper: drop rejected: {rejection:?}");
@@ -147,7 +135,6 @@ impl KeeperBrowser {
             owner,
             transient_layer,
             location_entry,
-            coordinator,
         }
     }
 
@@ -192,16 +179,7 @@ impl KeeperBrowser {
                     source: path,
                     new_name: name.into(),
                 };
-                let Some(backend) = rename_app.provider.operation_backend() else {
-                    return false;
-                };
-                let id = rename_app.queue.update(cx, |queue, cx| {
-                    queue.submit(request, Arc::clone(&backend), cx)
-                });
-                rename_app
-                    .presenter
-                    .update(cx, |presenter, _| presenter.set_owner(id, rename_owner));
-                true
+                operations::submit(&rename_app, request, rename_owner, cx)
             })
     }
 
@@ -220,15 +198,7 @@ impl KeeperBrowser {
         }
         let submit_app = app.clone();
         options = options.submit(move |request, window, cx| {
-            let Some(backend) = submit_app.provider.operation_backend() else {
-                return;
-            };
-            let id = submit_app.queue.update(cx, |queue, cx| {
-                queue.submit(request, Arc::clone(&backend), cx)
-            });
-            submit_app.presenter.update(cx, |presenter, _| {
-                presenter.set_owner(id, window.window_handle())
-            });
+            operations::submit(&submit_app, request, window.window_handle(), cx);
         });
         // Activation policy: folder(s) navigate or open in new windows;
         // ordinary files open through the host default handler.
@@ -322,12 +292,6 @@ impl KeeperBrowser {
             });
             let _ = app;
         }
-    }
-
-    /// The operation coordinator for this window.
-    #[must_use]
-    pub fn coordinator(&self) -> &OperationCoordinator {
-        &self.coordinator
     }
 
     /// The view entity the window renders.

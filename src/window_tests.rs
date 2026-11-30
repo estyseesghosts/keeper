@@ -113,6 +113,34 @@ impl Fixture {
         self.draw();
     }
 
+    /// Right-click the browser's empty area, below the last row.
+    fn right_click_background(&mut self) {
+        let mut cx = self.visual();
+        let size = cx.update(|window, _| window.viewport_size());
+        let position = gpui::point(size.width * 0.7, size.height * 0.7);
+        cx.simulate_mouse_down(position, gpui::MouseButton::Right, Modifiers::default());
+        cx.simulate_mouse_up(position, gpui::MouseButton::Right, Modifiers::default());
+        self.draw();
+        self.draw();
+    }
+
+    fn keys(&mut self, keys: &str) {
+        self.visual().simulate_keystrokes(keys);
+        self.draw();
+    }
+
+    /// Run the app until `done` holds for the fixture folder.
+    fn wait_for(&mut self, done: impl Fn(&std::path::Path) -> bool) {
+        for _ in 0..200 {
+            self.draw();
+            if done(&self.root) {
+                return;
+            }
+            std::thread::sleep(std::time::Duration::from_millis(10));
+        }
+        panic!("the expected change to the folder never happened");
+    }
+
     fn view_mode(&mut self) -> FileViewMode {
         self.window
             .read_with(&self.cx, |window, cx| {
@@ -214,4 +242,14 @@ fn view_commands_toggle_the_path_bar_and_sidebar() {
         "Show Sidebar"
     );
     fixture.dispatch(crate::commands::TOGGLE_SIDEBAR);
+}
+
+#[test]
+fn right_click_shows_a_menu_whose_commands_run() {
+    let mut fixture = Fixture::new("context");
+    fixture.click("segment-view-list");
+    fixture.right_click_background();
+    // "New Folder" is the first entry of the background menu.
+    fixture.keys("down enter");
+    fixture.wait_for(|root| fs::read_dir(root).expect("fixture folder").count() == 3);
 }
