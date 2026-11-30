@@ -30,26 +30,26 @@ use crate::commands;
 /// commands (new window, preferences, sidebar/path-bar toggles) are
 /// registered here.
 pub fn install(registry: &Entity<CommandRegistry>, app: &Rc<KeeperApp>, cx: &mut App) {
-    let app_clone = app.clone();
+    let app_for_new_window = app.clone();
+    let app_for_preferences = app.clone();
     registry.update(cx, |registry, cx| {
         // New Finder Window — opens the default location in a new window.
         let _ = registry.register(
             CommandDescriptor::action(crate::commands::NEW_WINDOW, "New Finder Window")
                 .shortcut("secondary-n"),
             move |_, _, cx| {
-                let app = app_clone.clone();
+                let app = app_for_new_window.clone();
                 open_keeper_window(cx, &app);
             },
             cx,
         );
-        // Preferences — Task 11 owns the real preferences window; this is a
-        // placeholder until then.
+        // Preferences — opens the preferences window (Task 11).
         let _ = registry.register(
             CommandDescriptor::action(crate::commands::PREFERENCES, "Preferences…")
                 .shortcut("secondary-,"),
             move |_, _, cx| {
-                eprintln!("keeper: preferences window is not yet implemented");
-                let _ = cx;
+                let app = app_for_preferences.clone();
+                crate::preferences::open_preferences(&app, cx);
             },
             cx,
         );

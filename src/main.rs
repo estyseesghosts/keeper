@@ -31,6 +31,7 @@ mod keeper_window;
 mod menus;
 mod operations;
 mod persistence;
+mod preferences;
 mod search;
 mod sidebar;
 

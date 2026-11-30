@@ -16,6 +16,7 @@ use silvestris::file_browser::StdFsProvider;
 use silvestris::operations::OperationPresenter;
 use silvestris::operations::OperationQueue;
 use silvestris::operations::OperationQueueEvent;
+use silvestris::preferences::PreferencesWindowSlot;
 use silvestris::prefs::Preferences;
 
 use crate::persistence::{preferences_path, KeeperPreferences, PreferencesToolbars, MIGRATIONS};
@@ -34,6 +35,8 @@ pub struct KeeperApp {
     /// Typed preferences document. Saved through `PreferencesToolbars` and
     /// bound directly to preference controls.
     pub preferences: Entity<Preferences<KeeperPreferences>>,
+    /// Slot managing the single preferences window lifecycle.
+    pub preferences_window_slot: Rc<PreferencesWindowSlot>,
     /// Path to the window restoration snapshot.
     pub restoration_path: PathBuf,
 }
@@ -64,6 +67,7 @@ impl KeeperApp {
             queue,
             presenter,
             preferences,
+            preferences_window_slot: Rc::new(PreferencesWindowSlot::new()),
             restoration_path,
         }
     }

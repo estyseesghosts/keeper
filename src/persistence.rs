@@ -81,6 +81,8 @@ pub struct KeeperPreferences {
     pub default_location: Option<PathBuf>,
     /// Default view mode for new windows.
     pub default_view_mode: FileViewMode,
+    /// Whether new windows show hidden files by default.
+    pub show_hidden: bool,
     /// Last-opened preferences pane identifier (not a user-visible label).
     pub last_preferences_pane: Option<String>,
 }
@@ -101,6 +103,7 @@ impl Default for KeeperPreferences {
             toolbars: SavedToolbars::new(),
             default_location: None,
             default_view_mode: FileViewMode::List,
+            show_hidden: false,
             last_preferences_pane: None,
         }
     }
@@ -133,6 +136,7 @@ mod tests {
         assert!(prefs.sidebar.expanded);
         assert_eq!(prefs.sidebar.width, 200.0);
         assert_eq!(prefs.default_view_mode, FileViewMode::List);
+        assert!(!prefs.show_hidden);
         assert!(prefs.last_preferences_pane.is_none());
     }
 
