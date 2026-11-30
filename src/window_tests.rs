@@ -1,0 +1,138 @@
+//! Interaction tests: a real Keeper window, driven by clicks and keys through
+//! GPUI's dispatch path.
+
+use std::fs;
+use std::path::PathBuf;
+use std::rc::Rc;
+
+use gpui::Modifiers;
+use gpui::TestAppContext;
+use gpui::VisualTestContext;
+use gpui::WindowHandle;
+use silvestris::file_browser::FileProvider;
+use silvestris::file_browser::FileViewMode;
+use silvestris::test_support;
+use silvestris::ThemePreference;
+
+use crate::app::KeeperApp;
+use crate::keeper_window;
+use crate::keeper_window::KeeperWindow;
+
+/// One app and window over a throwaway folder.
+struct Fixture {
+    cx: TestAppContext,
+    app: Rc<KeeperApp>,
+    window: WindowHandle<KeeperWindow>,
+    root: PathBuf,
+}
+
+impl Fixture {
+    fn new(name: &str) -> Self {
+        let base = std::env::temp_dir().join(format!("keeper-test-{}-{name}", std::process::id()));
+        let _ = fs::remove_dir_all(&base);
+        let root = base.join("root");
+        fs::create_dir_all(root.join("child")).expect("fixture folder");
+        fs::write(root.join("note.txt"), "note").expect("fixture file");
+        let mut cx = TestAppContext::single();
+        cx.executor().allow_parking();
+        let app = cx.update(|cx| {
+            test_support::initialize(ThemePreference::default(), cx);
+            Rc::new(KeeperApp::open(
+                base.join("preferences.json"),
+                base.join("restoration.json"),
+                cx,
+            ))
+        });
+        cx.update(|cx| keeper_window::open(&app, &root, cx))
+            .expect("window opens");
+        let window = cx.windows()[0]
+            .downcast::<KeeperWindow>()
+            .expect("the window root is a Keeper window");
+        let mut fixture = Self {
+            cx,
+            app,
+            window,
+            root,
+        };
+        fixture.draw();
+        fixture
+    }
+
+    fn visual(&self) -> VisualTestContext {
+        VisualTestContext::from_window(*self.window, &self.cx)
+    }
+
+    fn draw(&mut self) {
+        let mut cx = self.visual();
+        cx.run_until_parked();
+        cx.update(|window, cx| window.draw(cx).clear(cx));
+        cx.run_until_parked();
+    }
+
+    fn click(&mut self, selector: &'static str) {
+        let mut cx = self.visual();
+        let bounds = cx
+            .debug_bounds(selector)
+            .unwrap_or_else(|| panic!("nothing is rendered as {selector:?}"));
+        cx.simulate_click(bounds.center(), Modifiers::default());
+        self.draw();
+    }
+
+    fn view_mode(&mut self) -> FileViewMode {
+        self.window
+            .read_with(&self.cx, |window, cx| {
+                window.browser().model.read(cx).view()
+            })
+            .expect("window is open")
+    }
+
+    fn location(&mut self) -> Option<PathBuf> {
+        let provider = self.app.provider.clone();
+        self.window
+            .read_with(&self.cx, |window, cx| {
+                provider.resolve(window.browser().model.read(cx).location())
+            })
+            .expect("window is open")
+    }
+
+    fn navigate(&mut self, path: PathBuf) {
+        let location = self.app.provider.location_for(&path).expect("a location");
+        self.window
+            .update(&mut self.cx, |window, _, cx| {
+                window
+                    .browser()
+                    .model
+                    .update(cx, |model, cx| model.navigate(location, cx));
+            })
+            .expect("window is open");
+        self.draw();
+    }
+}
+
+#[test]
+fn view_segments_change_the_view() {
+    let mut fixture = Fixture::new("views");
+    for (selector, mode) in [
+        ("segment-view-columns", FileViewMode::Columns),
+        ("segment-view-list", FileViewMode::List),
+        ("segment-view-icons", FileViewMode::Icons),
+    ] {
+        fixture.click(selector);
+        assert_eq!(fixture.view_mode(), mode, "after clicking {selector}");
+    }
+}
+
+#[test]
+fn back_and_forward_walk_the_history() {
+    let mut fixture = Fixture::new("history");
+    let root = fixture.root.clone();
+    let child = root.join("child");
+    fixture.navigate(child.clone());
+    assert_eq!(fixture.location(), Some(child.clone()));
+
+    fixture.click("segment-back");
+    assert_eq!(fixture.location(), Some(root));
+
+    fixture.click("segment-forward");
+    assert_eq!(fixture.location(), Some(child));
+}

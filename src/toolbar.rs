@@ -1,0 +1,94 @@
+//! The one declaration of Keeper's toolbar items.
+//!
+//! The browser window builds its live toolbar from [`items`]; Preferences
+//! builds the customization palette from [`customizable_items`]. Item ids are
+//! saved in toolbar layouts, so changing one discards that part of a user's
+//! arrangement.
+
+use gpui::Entity;
+use silvestris::core::command::MenuModel;
+use silvestris::file_browser::chrome;
+use silvestris::file_browser::commands;
+use silvestris::icons::TemplateImage;
+use silvestris::toolbar::ToolbarItem;
+use silvestris::toolbar::ToolbarSegment;
+use silvestris_controls::text_field::TextField;
+
+/// The key the toolbar's arrangement is saved under.
+pub const KEY: &str = "keeper-toolbar";
+
+/// The items a user may rearrange or remove, in their default order.
+#[must_use]
+pub fn customizable_items() -> Vec<ToolbarItem> {
+    let segment = |id: &'static str, label: &'static str, image, command| {
+        ToolbarSegment::new(id, label).image(image).command(command)
+    };
+    let view = ToolbarItem::segmented(
+        "view",
+        "View",
+        vec![
+            segment(
+                "view-icons",
+                "as Icons",
+                TemplateImage::IconView,
+                commands::VIEW_ICONS,
+            ),
+            segment(
+                "view-list",
+                "as List",
+                TemplateImage::ListView,
+                commands::VIEW_LIST,
+            ),
+            segment(
+                "view-columns",
+                "as Columns",
+                TemplateImage::ColumnView,
+                commands::VIEW_COLUMNS,
+            ),
+        ],
+        // The command registry owns which segment is checked.
+        None::<&str>,
+        // Each segment runs its command; there is nothing else to do.
+        |_, _, _| {},
+    );
+    // Finder joins Back and Forward into one two-segment control.
+    let navigation = ToolbarItem::segmented(
+        "navigation",
+        "Back/Forward",
+        vec![
+            segment("back", "Back", TemplateImage::Back, commands::BACK),
+            segment(
+                "forward",
+                "Forward",
+                TemplateImage::Forward,
+                commands::FORWARD,
+            ),
+        ],
+        None::<&str>,
+        |_, _, _| {},
+    );
+    let action = ToolbarItem::pop_down(
+        "action",
+        "Action",
+        MenuModel {
+            label: "Action".into(),
+            entries: chrome::action_menu_entries(),
+        },
+    )
+    .image(TemplateImage::Action);
+    vec![
+        navigation.optional(true),
+        view.optional(true),
+        action.optional(true),
+    ]
+}
+
+/// The live toolbar's items: the customizable ones, then Search held at the
+/// trailing edge.
+#[must_use]
+pub fn items(search: Entity<TextField>) -> Vec<ToolbarItem> {
+    let mut items = customizable_items();
+    items.push(ToolbarItem::flexible_space("flexible-space"));
+    items.push(ToolbarItem::search("search", "Search", search));
+    items
+}

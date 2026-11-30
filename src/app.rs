@@ -44,11 +44,20 @@ pub struct KeeperApp {
 impl KeeperApp {
     /// Create the shared services at startup.
     pub fn new(cx: &mut App) -> Self {
-        let restoration_path = crate::persistence::restoration_path();
+        Self::open(
+            preferences_path(),
+            crate::persistence::restoration_path(),
+            cx,
+        )
+    }
+
+    /// Create the shared services, keeping preferences and the restoration
+    /// snapshot at the given paths.
+    pub fn open(preferences_path: PathBuf, restoration_path: PathBuf, cx: &mut App) -> Self {
         let provider = Rc::new(StdFsProvider::new());
         let queue = cx.new(|_| OperationQueue::new());
         let presenter = cx.new(|cx| OperationPresenter::new(queue.clone(), cx));
-        let (preferences, loaded) = Preferences::open(preferences_path(), MIGRATIONS, cx);
+        let (preferences, loaded) = Preferences::open(preferences_path, MIGRATIONS, cx);
         if let Loaded::Malformed { error, .. } = &loaded {
             eprintln!(
                 "keeper: preferences file did not parse ({error}); using defaults, not overwriting it"

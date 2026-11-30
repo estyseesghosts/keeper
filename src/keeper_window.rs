@@ -40,14 +40,10 @@ use silvestris::file_browser::BrowserDescriptor;
 use silvestris::file_browser::FileBrowserViewEvent;
 use silvestris::file_browser::FileProvider;
 use silvestris::file_browser::FileViewMode;
-use silvestris::icons::TemplateImage;
 use silvestris::menu::PopupMenu;
 use silvestris::sidebar::Sidebar;
 use silvestris::toolbar::Toolbar;
 use silvestris::toolbar::ToolbarDisplayMode;
-use silvestris::toolbar::ToolbarItem;
-use silvestris::toolbar::ToolbarSegment;
-use silvestris::toolbar::ToolbarStore;
 use silvestris::window_controller;
 use silvestris::window_controller::AppWindowId;
 use silvestris::window_controller::ContentDescriptor;
@@ -61,6 +57,7 @@ use crate::info_window::InfoPanel;
 use crate::menus;
 use crate::search::KeeperSearch;
 use crate::sidebar::KeeperSidebar;
+use crate::toolbar;
 
 /// Sidebar geometry estimated by the application. These are Keeper's visual
 /// estimates, not HIG-mandated dimensions. `sidebar_rail` is zero so a hidden
@@ -337,6 +334,12 @@ impl KeeperWindow {
         this
     }
 
+    /// This window's browser.
+    #[cfg(test)]
+    pub fn browser(&self) -> &KeeperBrowser {
+        &self.browser
+    }
+
     fn register_get_info(
         registry: &Entity<CommandRegistry>,
         browser: &KeeperBrowser,
@@ -430,7 +433,7 @@ impl KeeperWindow {
     }
 
     /// Capture the browser's current descriptor, enrich it with host-owned
-    /// state (sidebar width, toolbar layout), and store it as this window's
+    /// state (sidebar width), and store it as this window's
     /// content descriptor for restoration.
     fn record_content_descriptor(&self, cx: &mut gpui::App) {
         let mut descriptor = match self.browser.capture_descriptor(cx) {
@@ -438,7 +441,6 @@ impl KeeperWindow {
             None => return,
         };
         descriptor.sidebar_width = Some(self.sidebar.preference().width);
-        descriptor.toolbar = self.app.toolbars().load("keeper-toolbar", cx);
         let content = ContentDescriptor::new(
             crate::restoration::KIND,
             serde_json::to_value(&descriptor).unwrap_or(serde_json::Value::Null),
@@ -490,7 +492,7 @@ impl Render for KeeperWindow {
         let selected = self.browser.view.read(cx).targets(cx).len();
         let status = chrome::status_text(items, selected, None);
 
-        let toolbar = Self::toolbar(self, cx);
+        let toolbar = self.toolbar();
         let height = toolbar.height(cx);
 
         let sidebar = Sidebar::new(
@@ -573,61 +575,17 @@ impl KeeperWindow {
             .children(path_bar)
     }
 
-    /// Build the default Keeper toolbar: Back/Forward, view segments, Action
-    /// pop-down, flexible space, Search.
-    fn toolbar(&self, cx: &mut Context<Self>) -> Toolbar {
-        let icons = ToolbarSegment::new("view-icons", "as Icons").image(TemplateImage::IconView);
-        let list = ToolbarSegment::new("view-list", "as List").image(TemplateImage::ListView);
-        let columns =
-            ToolbarSegment::new("view-columns", "as Columns").image(TemplateImage::ColumnView);
-        let selected = match self.browser.model.read(cx).view() {
-            FileViewMode::Icons => "view-icons",
-            FileViewMode::List => "view-list",
-            FileViewMode::Columns => "view-columns",
-        };
-        let view = self.browser.view.clone();
-        let view_segments = ToolbarItem::segmented(
-            "view",
-            "View",
-            vec![icons, list, columns],
-            Some(selected),
-            move |id, _window, cx| {
-                let mode = match id.as_ref() {
-                    "view-icons" => FileViewMode::Icons,
-                    "view-list" => FileViewMode::List,
-                    _ => FileViewMode::Columns,
-                };
-                view.update(cx, |view, cx| view.set_view(mode, cx));
-            },
-        );
-
-        let action = MenuModel {
-            label: "Action".into(),
-            entries: chrome::action_menu_entries(),
-        };
-
+    /// The live toolbar. Its arrangement is saved in preferences, shared by
+    /// every window.
+    fn toolbar(&self) -> Toolbar {
         Toolbar::new(
-            "keeper-toolbar",
+            toolbar::KEY,
             "Toolbar",
             self.browser.registry.clone(),
-            vec![
-                ToolbarItem::group(
-                    "navigation",
-                    "Navigation",
-                    vec![
-                        ToolbarItem::command("back", "Back", commands::BACK).optional(true),
-                        ToolbarItem::command("forward", "Forward", commands::FORWARD)
-                            .optional(true),
-                    ],
-                ),
-                ToolbarItem::command("up", "Enclosing Folder", commands::UP).optional(true),
-                view_segments,
-                ToolbarItem::pop_down("action", "Action", action),
-                ToolbarItem::flexible_space("flexible-space"),
-                ToolbarItem::search("search", "Search", self.search.field()),
-            ],
+            toolbar::items(self.search.field()),
         )
         .display_mode(ToolbarDisplayMode::IconOnly)
+        .autosave(Rc::new(self.app.toolbars()), toolbar::KEY)
     }
 }
 

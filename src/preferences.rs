@@ -28,14 +28,15 @@ use silvestris::preferences::PreferencesWindow;
 use silvestris::preferences::PreferencesWindowOptions;
 use silvestris::preferences::PreferencesWindowSlot;
 use silvestris::prefs::Preferences;
-use silvestris::toolbar::ToolbarItem;
 use silvestris::toolbar::ToolbarLayout;
 use silvestris::toolbar::ToolbarPalette;
+use silvestris::toolbar::ToolbarStore;
 use silvestris::window_controller::WindowRequest;
 use silvestris::window_role::WindowRole;
 
 use crate::app::KeeperApp;
 use crate::persistence::KeeperPreferences;
+use crate::toolbar;
 
 /// Stable pane identifiers (not user-visible labels).
 mod pane {
@@ -131,35 +132,14 @@ fn general_pane(app: &Rc<KeeperApp>, cx: &App) -> impl IntoElement {
     let prefs_list = prefs.clone();
     let prefs_columns = prefs.clone();
 
-    let default_items: Vec<ToolbarItem> = vec![
-        ToolbarItem::command("back", "Back", silvestris::file_browser::commands::BACK)
-            .optional(true),
-        ToolbarItem::command(
-            "forward",
-            "Forward",
-            silvestris::file_browser::commands::FORWARD,
-        )
-        .optional(true),
-        ToolbarItem::command(
-            "up",
-            "Enclosing Folder",
-            silvestris::file_browser::commands::UP,
-        )
-        .optional(true),
-    ];
-    let default_layout = ToolbarLayout::default_for(&default_items);
-
-    let toolbars = app.toolbars();
-    let palette = ToolbarPalette::new(
-        "keeper-palette",
-        "Customize toolbar",
-        default_items,
-        default_layout,
-    )
-    .autosave(Rc::new(toolbars), "keeper-toolbar")
-    .on_change(|_, _, cx| {
-        cx.refresh_windows();
-    });
+    let items = toolbar::customizable_items();
+    let store = Rc::new(app.toolbars());
+    let layout = store
+        .load(toolbar::KEY, cx)
+        .unwrap_or_else(|| ToolbarLayout::default_for(&items));
+    let palette = ToolbarPalette::new("keeper-palette", "Customize toolbar", items, layout)
+        .autosave(store, toolbar::KEY)
+        .on_change(|_, _, cx| cx.refresh_windows());
 
     gpui::div()
         .p(px(16.))

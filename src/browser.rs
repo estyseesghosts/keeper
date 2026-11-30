@@ -355,7 +355,7 @@ impl KeeperBrowser {
     }
 
     /// Capture the browser's current state for restoration. Host-owned fields
-    /// (sidebar width, toolbar layout) are added by the window before storing.
+    /// (sidebar width) are added by the window before storing.
     #[must_use]
     pub fn capture_descriptor(&self, cx: &App) -> Option<BrowserDescriptor> {
         let view = self.view.read(cx);

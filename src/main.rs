@@ -21,6 +21,9 @@ mod preferences;
 mod restoration;
 mod search;
 mod sidebar;
+mod toolbar;
+#[cfg(test)]
+mod window_tests;
 
 /// Handle an operating-system file-open or activation request.
 ///
