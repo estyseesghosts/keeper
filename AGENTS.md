@@ -55,10 +55,15 @@ keeper/
     ├── toolbar.rs
     ├── commands.rs
     ├── operations.rs
+    ├── go_to_folder.rs
+    ├── status.rs
+    ├── menus.rs
     ├── search.rs
     ├── info_window.rs
     ├── preferences.rs
-    └── persistence.rs
+    ├── persistence.rs
+    ├── restoration.rs
+    └── window_tests.rs
 ```
 
 ## Git identity

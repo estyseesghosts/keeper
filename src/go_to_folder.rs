@@ -55,10 +55,8 @@ impl GoToFolder {
                 self.message = Some(error.to_string().into());
                 self.redraw(window, cx);
             }
-            LocationEntryEvent::Edited => {
-                if self.message.take().is_some() {
-                    self.redraw(window, cx);
-                }
+            LocationEntryEvent::Edited if self.message.take().is_some() => {
+                self.redraw(window, cx);
             }
             // A new event is ignored until it is given a meaning here.
             _ => {}

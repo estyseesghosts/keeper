@@ -11,7 +11,10 @@ use gpui::App;
 use gpui::Entity;
 use silvestris::command;
 use silvestris::command::CommandRegistry;
-use silvestris::core::command::{CommandDescriptor, CommandId, MenuEntry, MenuModel};
+use silvestris::core::command::CommandDescriptor;
+use silvestris::core::command::CommandId;
+use silvestris::core::command::MenuEntry;
+use silvestris::core::command::MenuModel;
 use silvestris::file_browser;
 use silvestris::menu;
 use silvestris::standard_menus;
@@ -20,6 +23,8 @@ use silvestris::window_controller;
 
 use crate::app::KeeperApp;
 use crate::commands;
+use crate::keeper_window;
+use crate::preferences;
 
 /// The key context command shortcuts apply in. It matches the window's
 /// `CommandScope`.
@@ -53,29 +58,24 @@ pub fn publish_native(registry: &Entity<CommandRegistry>, cx: &mut App) {
 /// commands that need no window (new window, preferences) are registered
 /// here; `KeeperWindow` registers the ones that act on it.
 pub fn install(registry: &Entity<CommandRegistry>, app: &Rc<KeeperApp>, cx: &mut App) {
-    let app_for_new_window = app.clone();
-    let app_for_preferences = app.clone();
-    registry.update(cx, |registry, cx| {
-        // New Finder Window — opens the default location in a new window.
-        let _ = registry.register(
-            CommandDescriptor::action(crate::commands::NEW_WINDOW, "New Finder Window")
-                .shortcut("secondary-n"),
-            move |_, _, cx| {
-                crate::keeper_window::open_default(&app_for_new_window, cx);
-            },
-            cx,
-        );
-        // Preferences — opens the preferences window (Task 11).
-        let _ = registry.register(
-            CommandDescriptor::action(crate::commands::PREFERENCES, "Preferences…")
-                .shortcut("secondary-,"),
-            move |_, _, cx| {
-                let app = app_for_preferences.clone();
-                crate::preferences::open_preferences(&app, cx);
-            },
-            cx,
-        );
-    });
+    let new_window = app.clone();
+    let preferences = app.clone();
+    registry
+        .update(cx, |registry, cx| {
+            registry.register(
+                CommandDescriptor::action(commands::NEW_WINDOW, "New Finder Window")
+                    .shortcut("secondary-n"),
+                move |_, _, cx| keeper_window::open_default(&new_window, cx),
+                cx,
+            )?;
+            registry.register(
+                CommandDescriptor::action(commands::PREFERENCES, "Preferences\u{2026}")
+                    .shortcut("secondary-,"),
+                move |_, _, cx| preferences::open_preferences(&preferences, cx),
+                cx,
+            )
+        })
+        .expect("application commands register once per window");
 
     // Silvestris standard commands: About, Preferences, Hide, Quit, Undo,
     // Cut, Copy, Paste, Select All, Minimize, Zoom, Bring All to Front,
@@ -93,7 +93,7 @@ pub fn finder_models(registry: &Entity<CommandRegistry>, cx: &App) -> Vec<MenuMo
     let descriptors = registry.read(cx).descriptors();
     let known = |id: &str| descriptors.get(&CommandId::new(id)).is_some();
     let cmd = |id: &str| MenuEntry::Command(CommandId::new(id));
-    /// Keep only entries whose command is registered, collapsing separators.
+    // Keep only entries whose command is registered, collapsing separators.
     let pick = |entries: Vec<MenuEntry>| -> Vec<MenuEntry> {
         let kept: Vec<MenuEntry> = entries
             .into_iter()
@@ -105,15 +105,13 @@ pub fn finder_models(registry: &Entity<CommandRegistry>, cx: &App) -> Vec<MenuMo
         tidy_separators(kept)
     };
 
-    let mut menus: Vec<MenuModel> = Vec::new();
-
     // Application menu.
-    menus.push(MenuModel {
+    let mut menus = vec![MenuModel {
         label: "Keeper".into(),
         entries: pick(vec![
             cmd(std_ids::ABOUT),
             MenuEntry::Separator,
-            cmd(crate::commands::PREFERENCES),
+            cmd(commands::PREFERENCES),
             MenuEntry::Separator,
             cmd(std_ids::HIDE),
             cmd(std_ids::HIDE_OTHERS),
@@ -121,17 +119,17 @@ pub fn finder_models(registry: &Entity<CommandRegistry>, cx: &App) -> Vec<MenuMo
             MenuEntry::Separator,
             cmd(std_ids::QUIT),
         ]),
-    });
+    }];
 
     // File menu.
     menus.push(MenuModel {
         label: "File".into(),
         entries: pick(vec![
-            cmd(crate::commands::NEW_WINDOW),
+            cmd(commands::NEW_WINDOW),
             cmd(file_browser::commands::NEW_FOLDER),
             MenuEntry::Separator,
             cmd(std_ids::CLOSE),
-            cmd(crate::commands::INFO),
+            cmd(commands::INFO),
             cmd(file_browser::commands::DUPLICATE),
             cmd(file_browser::commands::TRASH),
         ]),
@@ -158,10 +156,10 @@ pub fn finder_models(registry: &Entity<CommandRegistry>, cx: &App) -> Vec<MenuMo
             cmd(file_browser::commands::VIEW_LIST),
             cmd(file_browser::commands::VIEW_COLUMNS),
             MenuEntry::Separator,
-            cmd(crate::commands::TOGGLE_SIDEBAR),
-            cmd(crate::commands::TOGGLE_PATH_BAR),
+            cmd(commands::TOGGLE_SIDEBAR),
+            cmd(commands::TOGGLE_PATH_BAR),
             MenuEntry::Separator,
-            cmd(crate::commands::CUSTOMIZE_TOOLBAR),
+            cmd(commands::CUSTOMIZE_TOOLBAR),
         ]),
     });
 

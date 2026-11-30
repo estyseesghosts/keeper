@@ -1,9 +1,8 @@
 //! Preferences window for Keeper.
 //!
-//! General / Sidebar / Advanced panes bound directly to `KeeperPreferences`.
-//! The last-selected pane is persisted through `with_persistence`. Toolbar
-//! customization is available through `ToolbarPalette`, persisted via
-//! `PreferencesToolbars` (the `ToolbarStore` adapter from Task 2).
+//! General (new-window view and toolbar customization), Sidebar (whether new
+//! windows show it) and Advanced (hidden files in new windows), all bound to
+//! `KeeperPreferences`. The last-selected pane is saved and restored.
 
 use std::rc::Rc;
 
@@ -106,15 +105,17 @@ pub fn open_preferences(app: &Rc<KeeperApp>, cx: &mut App) {
                     .map(SharedString::from)
             },
             move |pane_id, cx| {
-                app_for_save.preferences.update(cx, |prefs, cx| {
-                    prefs.set(
+                let pane = pane_id.map(ToString::to_string);
+                let saved = app_for_save.preferences.update(cx, |preferences, cx| {
+                    preferences.set(
                         "last_preferences_pane",
-                        |value| {
-                            value.last_preferences_pane = pane_id.cloned().map(|s| s.to_string());
-                        },
+                        |value| value.last_preferences_pane = pane,
                         cx,
-                    );
+                    )
                 });
+                if let Err(error) = saved {
+                    eprintln!("keeper: could not save the selected pane: {error}");
+                }
             },
         );
         // The host does not restore the saved pane by itself.
@@ -123,13 +124,16 @@ pub fn open_preferences(app: &Rc<KeeperApp>, cx: &mut App) {
     });
 
     let bounds = Bounds::centered(None, gpui::size(gpui::px(520.), gpui::px(460.)), cx);
-    let _ = PreferencesWindow::open_or_activate(
+    let opened = PreferencesWindow::open_or_activate(
         host,
         PreferencesWindowOptions::default(),
         bounds,
         slot,
         cx,
     );
+    if let Err(error) = opened {
+        eprintln!("keeper: could not open Preferences: {error:#}");
+    }
 }
 
 /// Render the content of the currently selected preferences pane.

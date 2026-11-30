@@ -42,7 +42,7 @@ impl Fixture {
         let root = base.join("root");
         fs::create_dir_all(root.join("child")).expect("fixture folder");
         fs::write(root.join("note.txt"), "note").expect("fixture file");
-        let mut cx = TestAppContext::single();
+        let cx = TestAppContext::single();
         cx.executor().allow_parking();
         let app = cx.update(|cx| {
             test_support::initialize(ThemePreference::default(), cx);
@@ -318,7 +318,7 @@ fn go_to_folder_sheet_navigates() {
     fixture.dispatch(silvestris::file_browser::commands::GO_TO_LOCATION);
     let typed = child.display().to_string();
     fixture.type_over(&typed);
-    let mut visual = fixture.visual();
+    let visual = fixture.visual();
     visual
         .executor()
         .advance_clock(std::time::Duration::from_secs(1));
@@ -466,7 +466,7 @@ fn revealing_a_result_selects_it_and_empties_the_field() {
         let view = window.search().view.clone();
         view.update(cx, |view, cx| {
             let id = gpui::SharedString::from(view.search().read(cx).hits()[0].id().to_string());
-            view.reveal(&id.into(), cx);
+            view.reveal(&id, cx);
         });
     });
     fixture.until("the selection", |fixture| {

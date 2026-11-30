@@ -225,8 +225,6 @@ impl KeeperSidebar {
                 // Host files are not accepted.
                 DropPayload::Files(_) => None,
             },
-            // A new event is ignored until it is given a meaning here.
-            _ => None,
         }
     }
 
