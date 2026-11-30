@@ -31,7 +31,8 @@ project complete.
 - [ ] Bottom status bar with item count and free space
 - [ ] Icon-size slider visible only in Icon view
 - [ ] Dynamic folder title from provider label (not full path)
-- [ ] Menu bar at top: Keeper, File, Edit, View, Go, Window, Help
+- [ ] No application menu row inside a Keeper window
+- [ ] macOS: global menu bar shows Keeper, File, Edit, View, Go, Window, Help and follows the active window
 
 ### Get Info Panel
 - [ ] Separate `WindowRole::Panel` window

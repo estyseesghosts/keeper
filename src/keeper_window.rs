@@ -42,7 +42,6 @@ use silvestris::file_browser::FileViewMode;
 use silvestris::icons::TemplateImage;
 use silvestris::menu::PopupMenu;
 use silvestris::sidebar::Sidebar;
-use silvestris::standard_menus::MenuBar;
 use silvestris::toolbar::Toolbar;
 use silvestris::toolbar::ToolbarDisplayMode;
 use silvestris::toolbar::ToolbarItem;
@@ -51,7 +50,6 @@ use silvestris::toolbar::ToolbarStore;
 use silvestris::window_controller;
 use silvestris::window_controller::AppWindowId;
 use silvestris::window_controller::ContentDescriptor;
-use silvestris::window_controller::ControllerEvent;
 use silvestris::window_controller::WindowRequest;
 use silvestris::window_role::WindowRole;
 use silvestris_controls::path_control::LocationId;
@@ -208,10 +206,6 @@ pub struct KeeperWindow {
     pending_menu: Option<(Vec<MenuEntry>, gpui::Point<gpui::Pixels>)>,
     /// Open context menu, kept alive while displayed.
     context_menu: Option<Entity<PopupMenu>>,
-    /// The in-window menu bar, rebuilt when windows open or close.
-    menu_bar: Entity<MenuBar>,
-    /// The current menu models, refreshed when the window list changes.
-    menu_models: Vec<MenuModel>,
     /// Last captured sidebar width, for restoration.
     sidebar_width: Option<f32>,
     /// Event reactions that live exactly as long as the window.
@@ -283,16 +277,13 @@ impl KeeperWindow {
             .expect("the standard filesystem provider supports search");
         let info_panel = Rc::new(RefCell::new(InfoPanel::new(app, browser.view(), cx)));
         let registry = browser.registry.clone();
-        let menu_bar = cx.new(|cx| MenuBar::new(Vec::new(), registry.clone(), window, cx));
 
         menus::install(&registry, app, cx);
         Self::register_get_info(&registry, &browser, &info_panel, cx);
-        let menu_models = menus::finder_models(&registry, cx);
-        menu_bar.update(cx, |menu_bar, cx| {
-            menu_bar.set_models(menu_models.clone(), cx);
-        });
-        Self::follow_window_list(&registry, &menu_bar, cx);
+        menus::bind_shortcuts(&registry, cx);
         Self::load_places(app, cx);
+        let content_focus = browser.view.read(cx).content_focus_handle(cx);
+        window.focus(&content_focus, cx);
 
         let subscriptions = vec![
             cx.subscribe_in(&sidebar.source_list, window, |this, _, event, _, cx| {
@@ -310,6 +301,17 @@ impl KeeperWindow {
             }),
             // Render captures the descriptor, so a view change only redraws.
             cx.observe(&browser.view, |_, _, cx| cx.notify()),
+            // The global menu bar shows the active window's commands.
+            cx.observe_window_activation(window, |this, window, cx| {
+                if window.is_window_active() {
+                    menus::publish_native(&this.browser.registry, cx);
+                }
+            }),
+            cx.observe_in(&registry, window, |_, registry, window, cx| {
+                if window.is_window_active() {
+                    menus::publish_native(&registry, cx);
+                }
+            }),
         ];
 
         let this = Self {
@@ -323,8 +325,6 @@ impl KeeperWindow {
             last_captured_view_mode: None,
             pending_menu: None,
             context_menu: None,
-            menu_bar,
-            menu_models,
             sidebar_width,
             _subscriptions: subscriptions,
         };
@@ -356,32 +356,6 @@ impl KeeperWindow {
                 )
             })
             .expect("get info command registers once");
-    }
-
-    /// Rebuild the menu models whenever windows open, close or activate.
-    fn follow_window_list(
-        registry: &Entity<CommandRegistry>,
-        menu_bar: &Entity<MenuBar>,
-        cx: &mut App,
-    ) {
-        let registry = registry.clone();
-        let menu_bar = menu_bar.clone();
-        window_controller::subscribe(
-            move |event, cx| {
-                if matches!(
-                    event,
-                    ControllerEvent::Opened(_)
-                        | ControllerEvent::Activated(_)
-                        | ControllerEvent::Closed { .. }
-                ) {
-                    let models = menus::finder_models(&registry, cx);
-                    menu_bar.update(cx, |menu_bar, cx| {
-                        menu_bar.set_models(models, cx);
-                    });
-                }
-            },
-            cx,
-        );
     }
 
     /// Load provider places and install them on the sidebar.
@@ -543,22 +517,19 @@ impl Render for KeeperWindow {
             .px(px(8.))
             .children(bottom_children);
 
-        CommandScope::new("keeper-commands", "Keeper", self.browser.registry.clone())
-            .child(
-                div()
-                    .flex()
-                    .flex_col()
-                    .size_full()
-                    .child(self.menu_bar.clone())
-                    .child(
-                        WindowFrame::new(title)
-                            .role(WindowRole::Document)
-                            .toolbar(toolbar, height)
-                            .bottom_bar(bottom)
-                            .child(div().flex_1().min_h_0().flex().child(sidebar).child(body)),
-                    ),
-            )
-            .into_any_element()
+        CommandScope::new(
+            "keeper-commands",
+            menus::KEY_CONTEXT,
+            self.browser.registry.clone(),
+        )
+        .child(
+            WindowFrame::new(title)
+                .role(WindowRole::Document)
+                .toolbar(toolbar, height)
+                .bottom_bar(bottom)
+                .child(div().flex_1().min_h_0().flex().child(sidebar).child(body)),
+        )
+        .into_any_element()
     }
 }
 

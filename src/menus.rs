@@ -9,15 +9,40 @@ use std::rc::Rc;
 
 use gpui::App;
 use gpui::Entity;
+use silvestris::command;
 use silvestris::command::CommandRegistry;
 use silvestris::core::command::{CommandDescriptor, CommandId, MenuEntry, MenuModel};
 use silvestris::file_browser;
+use silvestris::menu;
 use silvestris::standard_menus;
 use silvestris::standard_menus::ids as std_ids;
 use silvestris::window_controller;
 
 use crate::app::KeeperApp;
 use crate::commands;
+
+/// The key context command shortcuts apply in. It matches the window's
+/// `CommandScope`.
+pub const KEY_CONTEXT: &str = "Keeper";
+
+/// Bind the shortcuts of every command in `registry`. Windows register the
+/// same command ids, so binding again replaces rather than accumulates.
+pub fn bind_shortcuts(registry: &Entity<CommandRegistry>, cx: &mut App) {
+    if let Err(error) = command::apply_bindings(registry, &[KEY_CONTEXT], cx) {
+        eprintln!("keeper: could not bind command shortcuts: {error}");
+    }
+}
+
+/// Show the active window's commands in the global menu bar. Only macOS has
+/// one; other platforms get no menu row inside the window.
+pub fn publish_native(registry: &Entity<CommandRegistry>, cx: &mut App) {
+    if !cfg!(target_os = "macos") {
+        return;
+    }
+    let models = finder_models(registry, cx);
+    let menus = menu::native_menus(&models, registry.read(cx).descriptors());
+    cx.set_menus(menus);
+}
 
 /// Register Keeper-specific command handlers and Silvestris standard command
 /// handlers on a window's command registry.
