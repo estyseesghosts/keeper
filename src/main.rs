@@ -12,6 +12,7 @@ use crate::app::KeeperApp;
 mod app;
 mod browser;
 mod commands;
+mod go_to_folder;
 mod info_window;
 mod keeper_window;
 mod menus;

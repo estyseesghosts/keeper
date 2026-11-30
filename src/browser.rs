@@ -36,6 +36,7 @@ use silvestris::transient::TransientLayer;
 use silvestris_controls::path_control::LocationId;
 
 use crate::app::KeeperApp;
+use crate::go_to_folder;
 use crate::keeper_window;
 use crate::operations::OperationCoordinator;
 
@@ -206,7 +207,7 @@ impl KeeperBrowser {
 
     /// Browser command options. `submit` is real; `open`, `reveal`,
     /// `home`, and `go_to_location` are wired to Keeper's activation
-    /// policy. `undo` remains a placeholder for Task 8.
+    /// policy.
     fn command_options(
         app: Rc<KeeperApp>,
         model: Entity<FileBrowserModel>,
@@ -249,23 +250,10 @@ impl KeeperBrowser {
                 cx,
             );
         });
-        // Go to Folder: show the LocationEntry dialog.
-        let entry_app = app.clone();
-        let entry_model = model.clone();
-        let entry = location_entry.clone();
-        options = options.go_to_location(move |window, cx| {
-            let app = entry_app.clone();
-            let model = entry_model.clone();
-            let entry = entry.clone();
-            cx.update_entity(&entry, |entry, cx| {
-                entry.begin(window, cx);
-            });
-            let _ = (app, model);
-        });
-        // Undo remains unimplemented until Task 8.
-        options = options.undo(move |_window, _cx| {
-            eprintln!("keeper: undo is not yet implemented");
-        });
+        // Go to Folder: ask for a path in a sheet.
+        options = options
+            .go_to_location(move |window, cx| go_to_folder::present(&location_entry, window, cx));
+        // Keeper has no undo, so Silvestris publishes Undo as disabled.
         options
     }
 

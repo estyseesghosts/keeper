@@ -55,6 +55,7 @@ use crate::app::KeeperApp;
 use crate::browser::KeeperBrowser;
 use crate::info_window::InfoPanel;
 use crate::menus;
+use crate::preferences;
 use crate::search::KeeperSearch;
 use crate::sidebar::KeeperSidebar;
 use crate::toolbar;
@@ -278,6 +279,7 @@ impl KeeperWindow {
 
         menus::install(&registry, app, cx);
         Self::register_get_info(&registry, &browser, &info_panel, cx);
+        Self::register_view_commands(&registry, app, cx);
         menus::bind_shortcuts(&registry, cx);
         Self::load_places(app, cx);
         let content_focus = browser.view.read(cx).content_focus_handle(cx);
@@ -297,7 +299,10 @@ impl KeeperWindow {
                 this.browser_view_event(event, cx);
             }),
             // Render captures the descriptor, so a view change only redraws.
-            cx.observe(&browser.view, |_, _, cx| cx.notify()),
+            cx.observe(&browser.view, |this, _, cx| {
+                this.publish_view_commands(cx);
+                cx.notify();
+            }),
             // Favorites can change in another window or in Preferences.
             cx.observe(&app.preferences, |this, _, cx| {
                 this.sidebar.reload_favorites(cx);
@@ -331,6 +336,7 @@ impl KeeperWindow {
             _subscriptions: subscriptions,
         };
         this.record_content_descriptor(cx);
+        this.publish_view_commands(cx);
         this
     }
 
@@ -338,6 +344,98 @@ impl KeeperWindow {
     #[cfg(test)]
     pub fn browser(&self) -> &KeeperBrowser {
         &self.browser
+    }
+
+    /// Register the View commands that change this window's layout.
+    fn register_view_commands(
+        registry: &Entity<CommandRegistry>,
+        app: &Rc<KeeperApp>,
+        cx: &mut Context<Self>,
+    ) {
+        let sidebar = cx.weak_entity();
+        let path_bar = cx.weak_entity();
+        let app = app.clone();
+        registry
+            .update(cx, |registry, cx| {
+                registry.register(
+                    CommandDescriptor::action(crate::commands::TOGGLE_SIDEBAR, "Hide Sidebar"),
+                    move |_, _, cx| {
+                        // Deferred: a menu click runs while the window is updating.
+                        let sidebar = sidebar.clone();
+                        cx.defer(move |cx| {
+                            // Failure means the window is closing.
+                            let _ = sidebar.update(cx, |this, cx| this.toggle_sidebar(cx));
+                        });
+                    },
+                    cx,
+                )?;
+                registry.register(
+                    CommandDescriptor::action(crate::commands::TOGGLE_PATH_BAR, "Show Path Bar"),
+                    move |_, _, cx| {
+                        // Deferred: a menu click runs while the window is updating.
+                        let path_bar = path_bar.clone();
+                        cx.defer(move |cx| {
+                            // Failure means the window is closing.
+                            let _ = path_bar.update(cx, |this, cx| this.toggle_path_bar(cx));
+                        });
+                    },
+                    cx,
+                )?;
+                registry.register(
+                    CommandDescriptor::action(
+                        crate::commands::CUSTOMIZE_TOOLBAR,
+                        "Customize Toolbar\u{2026}",
+                    ),
+                    move |_, _, cx| preferences::open_toolbar_customization(&app, cx),
+                    cx,
+                )
+            })
+            .expect("view commands register once");
+    }
+
+    fn toggle_sidebar(&mut self, cx: &mut Context<Self>) {
+        let mut preference = self.sidebar.preference();
+        preference.expanded = !preference.expanded;
+        self.sidebar.set_preference(preference, cx);
+        self.publish_view_commands(cx);
+        cx.notify();
+    }
+
+    fn toggle_path_bar(&mut self, cx: &mut Context<Self>) {
+        self.browser.view.update(cx, |view, cx| {
+            let mut settings = view.settings().clone();
+            settings.path_bar = !settings.path_bar;
+            view.apply_settings(settings, cx);
+        });
+        self.record_content_descriptor(cx);
+        self.publish_view_commands(cx);
+        cx.notify();
+    }
+
+    /// Title the Show/Hide commands after what they will do now.
+    fn publish_view_commands(&self, cx: &mut Context<Self>) {
+        let sidebar = if self.sidebar.preference().expanded {
+            "Hide Sidebar"
+        } else {
+            "Show Sidebar"
+        };
+        let path_bar = if self.browser.view.read(cx).settings().path_bar {
+            "Hide Path Bar"
+        } else {
+            "Show Path Bar"
+        };
+        self.browser.registry.update(cx, |registry, cx| {
+            for (id, title) in [
+                (crate::commands::TOGGLE_SIDEBAR, sidebar),
+                (crate::commands::TOGGLE_PATH_BAR, path_bar),
+            ] {
+                let current = registry.descriptors().get(&CommandId::new(id));
+                if current.is_some_and(|current| current.label != title) {
+                    // The id was registered with the window.
+                    let _ = registry.publish(CommandDescriptor::action(id, title), cx);
+                }
+            }
+        });
     }
 
     fn register_get_info(

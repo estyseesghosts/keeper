@@ -9,6 +9,7 @@ use gpui::Modifiers;
 use gpui::TestAppContext;
 use gpui::VisualTestContext;
 use gpui::WindowHandle;
+use silvestris::core::command::CommandId;
 use silvestris::file_browser::FileProvider;
 use silvestris::file_browser::FileViewMode;
 use silvestris::test_support;
@@ -78,6 +79,40 @@ impl Fixture {
         self.draw();
     }
 
+    /// Run a command as its menu item or shortcut would.
+    fn dispatch(&mut self, id: &str) {
+        let id = CommandId::new(id);
+        let handle: gpui::AnyWindowHandle = *self.window;
+        let registry = self
+            .window
+            .read_with(&self.cx, |window, _| window.browser().registry.clone())
+            .expect("window is open");
+        handle
+            .update(&mut self.cx, |_, window, cx| {
+                silvestris::command::dispatch(&registry, None, &id, window, cx);
+            })
+            .expect("window is open");
+        self.draw();
+    }
+
+    fn title(&mut self, id: &str) -> String {
+        self.window
+            .read_with(&self.cx, |window, cx| {
+                let registry = window.browser().registry.read(cx);
+                let descriptor = registry.descriptors().get(&CommandId::new(id));
+                descriptor.expect("a registered command").label.clone()
+            })
+            .expect("window is open")
+    }
+
+    /// Replace the focused field's text.
+    fn type_over(&mut self, text: &str) {
+        let mut cx = self.visual();
+        cx.simulate_keystrokes("secondary-a");
+        cx.simulate_input(text);
+        self.draw();
+    }
+
     fn view_mode(&mut self) -> FileViewMode {
         self.window
             .read_with(&self.cx, |window, cx| {
@@ -135,4 +170,48 @@ fn back_and_forward_walk_the_history() {
 
     fixture.click("segment-forward");
     assert_eq!(fixture.location(), Some(child));
+}
+
+#[test]
+fn go_to_folder_sheet_navigates() {
+    let mut fixture = Fixture::new("goto");
+    let child = fixture.root.join("child");
+    fixture.dispatch(silvestris::file_browser::commands::GO_TO_LOCATION);
+    let typed = child.display().to_string();
+    fixture.type_over(&typed);
+    let mut visual = fixture.visual();
+    visual
+        .executor()
+        .advance_clock(std::time::Duration::from_secs(1));
+    fixture.draw();
+    fixture
+        .window
+        .read_with(&fixture.cx, |window, cx| {})
+        .unwrap();
+    fixture.click("go-to-folder-go");
+    assert_eq!(fixture.location(), Some(child));
+}
+
+#[test]
+fn view_commands_toggle_the_path_bar_and_sidebar() {
+    let mut fixture = Fixture::new("toggles");
+    assert_eq!(
+        fixture.title(crate::commands::TOGGLE_PATH_BAR),
+        "Show Path Bar"
+    );
+    fixture.dispatch(crate::commands::TOGGLE_PATH_BAR);
+    assert_eq!(
+        fixture.title(crate::commands::TOGGLE_PATH_BAR),
+        "Hide Path Bar"
+    );
+    assert_eq!(
+        fixture.title(crate::commands::TOGGLE_SIDEBAR),
+        "Hide Sidebar"
+    );
+    fixture.dispatch(crate::commands::TOGGLE_SIDEBAR);
+    assert_eq!(
+        fixture.title(crate::commands::TOGGLE_SIDEBAR),
+        "Show Sidebar"
+    );
+    fixture.dispatch(crate::commands::TOGGLE_SIDEBAR);
 }

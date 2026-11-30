@@ -45,6 +45,31 @@ mod pane {
     pub const ADVANCED: &str = "advanced";
 }
 
+/// Open Preferences on the General pane, which holds toolbar customization.
+pub fn open_toolbar_customization(app: &Rc<KeeperApp>, cx: &mut App) {
+    let saved = app.preferences.update(cx, |preferences, cx| {
+        preferences.set(
+            "last_preferences_pane",
+            |value| value.last_preferences_pane = Some(pane::GENERAL.to_string()),
+            cx,
+        )
+    });
+    if let Err(error) = saved {
+        eprintln!("keeper: could not select the General pane: {error}");
+    }
+    let open_id = app.preferences_window_slot.window_id();
+    let open = cx
+        .windows()
+        .into_iter()
+        .find(|window| Some(window.window_id()) == open_id);
+    if let Some(open) = open {
+        // Close, so the window reopens on the pane just selected.
+        // Failure means it already closed.
+        let _ = open.update(cx, |_, window, _| window.remove_window());
+    }
+    open_preferences(app, cx);
+}
+
 /// Open (or activate) the Keeper preferences window. Created once per app;
 /// the slot keeps it alive across opens.
 pub fn open_preferences(app: &Rc<KeeperApp>, cx: &mut App) {

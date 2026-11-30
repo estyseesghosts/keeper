@@ -50,8 +50,8 @@ pub fn publish_native(registry: &Entity<CommandRegistry>, cx: &mut App) {
 /// Standard commands (About, Preferences, Hide, Quit, Minimize, Zoom, Bring
 /// All to Front, window list) are installed through [`StandardMenus`] so their
 /// labels, shortcuts and handlers come from one place. Keeper-specific
-/// commands (new window, preferences, sidebar/path-bar toggles) are
-/// registered here.
+/// commands that need no window (new window, preferences) are registered
+/// here; `KeeperWindow` registers the ones that act on it.
 pub fn install(registry: &Entity<CommandRegistry>, app: &Rc<KeeperApp>, cx: &mut App) {
     let app_for_new_window = app.clone();
     let app_for_preferences = app.clone();
@@ -72,33 +72,6 @@ pub fn install(registry: &Entity<CommandRegistry>, app: &Rc<KeeperApp>, cx: &mut
             move |_, _, cx| {
                 let app = app_for_preferences.clone();
                 crate::preferences::open_preferences(&app, cx);
-            },
-            cx,
-        );
-        // Toggle sidebar visibility.
-        let _ = registry.register(
-            CommandDescriptor::action(crate::commands::TOGGLE_SIDEBAR, "Show Sidebar"),
-            move |_, _, cx| {
-                eprintln!("keeper: toggle sidebar is not yet implemented");
-                let _ = cx;
-            },
-            cx,
-        );
-        // Toggle path bar visibility.
-        let _ = registry.register(
-            CommandDescriptor::action(crate::commands::TOGGLE_PATH_BAR, "Show Path Bar"),
-            move |_, _, cx| {
-                eprintln!("keeper: toggle path bar is not yet implemented");
-                let _ = cx;
-            },
-            cx,
-        );
-        // Customize the toolbar.
-        let _ = registry.register(
-            CommandDescriptor::action(crate::commands::CUSTOMIZE_TOOLBAR, "Customize Toolbar…"),
-            move |_, _, cx| {
-                eprintln!("keeper: toolbar customization is not yet implemented");
-                let _ = cx;
             },
             cx,
         );
