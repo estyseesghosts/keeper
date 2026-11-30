@@ -1,0 +1,75 @@
+//! Application-wide shared services for Keeper.
+//!
+//! One `FinderApp` is created at startup and owns the provider, operation
+//! queue, operation presenter, preferences document and restoration path.
+//! Every `FinderWindow` borrows it; closing a window never drops the shared
+//! services.
+
+use std::path::PathBuf;
+use std::rc::Rc;
+
+use gpui::App;
+use gpui::AppContext;
+use gpui::Entity;
+use silvestris::core::prefs::Loaded;
+use silvestris::file_browser::StdFsProvider;
+use silvestris::operations::OperationPresenter;
+use silvestris::operations::OperationQueue;
+use silvestris::operations::OperationQueueEvent;
+use silvestris::prefs::Preferences;
+
+use crate::persistence::{preferences_path, FinderPreferences, PreferencesToolbars, MIGRATIONS};
+
+/// The single owner of every service shared across Finder windows.
+#[derive(Clone)]
+pub struct FinderApp {
+    /// Standard filesystem provider, shared by every window's browser model.
+    pub provider: Rc<StdFsProvider>,
+    /// Operation queue. Outlives every window so in-flight operations survive
+    /// a window close.
+    pub queue: Entity<OperationQueue>,
+    /// Operation presenter (progress window, conflict sheets). Outlives every
+    /// window.
+    pub presenter: Entity<OperationPresenter>,
+    /// Typed preferences document. Saved through `PreferencesToolbars` and
+    /// bound directly to preference controls.
+    pub preferences: Entity<Preferences<FinderPreferences>>,
+    /// Path to the window restoration snapshot.
+    pub restoration_path: PathBuf,
+}
+
+impl FinderApp {
+    /// Create the shared services at startup.
+    pub fn new(cx: &mut App) -> Self {
+        let restoration_path = crate::persistence::restoration_path();
+        let provider = Rc::new(StdFsProvider::new());
+        let queue = cx.new(|_| OperationQueue::new());
+        let presenter = cx.new(|cx| OperationPresenter::new(queue.clone(), cx));
+        let (preferences, loaded) = Preferences::open(preferences_path(), MIGRATIONS, cx);
+        if let Loaded::Malformed { error, .. } = &loaded {
+            eprintln!(
+                "keeper: preferences file did not parse ({error}); using defaults, not overwriting it"
+            );
+        }
+        // One queue-completion observation for the whole process, not one per
+        // window. Finished operations refresh watched folders.
+        cx.subscribe(&queue, |_, event, cx| {
+            if let OperationQueueEvent::Finished { .. } = event {
+                cx.refresh_windows();
+            }
+        })
+        .detach();
+        Self {
+            provider,
+            queue,
+            presenter,
+            preferences,
+            restoration_path,
+        }
+    }
+
+    /// The persistent toolbar store, backed by the preferences document.
+    pub fn toolbars(&self) -> PreferencesToolbars {
+        PreferencesToolbars::new(self.preferences.clone())
+    }
+}
