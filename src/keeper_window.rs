@@ -15,7 +15,9 @@ use gpui::Bounds;
 use gpui::Context;
 use gpui::Div;
 use gpui::Entity;
+use gpui::InteractiveElement;
 use gpui::IntoElement;
+use gpui::MouseButton;
 use gpui::ParentElement;
 use gpui::Render;
 use gpui::SharedString;
@@ -76,6 +78,9 @@ const KEEPER_SHELL_GEOMETRY: ShellGeometry = ShellGeometry {
     workspace_min: 320.0,
     hysteresis: 16.0,
 };
+
+/// Width of the status bar's icon size slider, estimated from the Finder.
+const SLIDER_WIDTH: f32 = 80.0;
 
 /// Initial size of a normal Keeper window.
 const INITIAL_SIZE: (f32, f32) = (820.0, 520.0);
@@ -830,7 +835,17 @@ impl Render for KeeperWindow {
         .child(
             WindowFrame::new(self.title.clone())
                 .role(WindowRole::Document)
-                .toolbar(toolbar, height)
+                .toolbar(
+                    // The title band starts a window move on any press that
+                    // reaches it, and Windows then swallows the release, so
+                    // Silvestris's segmented items would never be clicked.
+                    // Presses stop here; the title row still drags.
+                    div()
+                        .size_full()
+                        .on_mouse_down(MouseButton::Left, |_, _, cx| cx.stop_propagation())
+                        .child(toolbar),
+                    height,
+                )
                 .bottom_bar(bottom)
                 .child(
                     div()
@@ -867,7 +882,13 @@ impl KeeperWindow {
             .px(px(8.))
             .child(div().flex_1())
             .child(div().min_w_0().truncate().children(status))
-            .child(div().flex_1().flex().justify_end().children(slider))
+            .child(
+                div()
+                    .flex_1()
+                    .flex()
+                    .justify_end()
+                    .children(slider.map(|slider| div().w(px(SLIDER_WIDTH)).child(slider))),
+            )
     }
 
     /// Everything beside the sidebar: search results while searching,

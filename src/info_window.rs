@@ -1,7 +1,9 @@
 //! Separate Get Info panel using `FileInfoView`.
 //!
-//! A `WindowRole::Panel` associated with its originating Keeper window. It
-//! shows details for the current selection and follows selection changes.
+//! A `WindowRole::Panel` owned by its originating Keeper window. It shows
+//! details for the current selection and follows selection changes. The
+//! window controller's title ("<name> Info") names it in the Window menu;
+//! the frame `FileInfoView` draws is always titled "Info".
 
 use std::rc::Rc;
 
@@ -10,13 +12,8 @@ use gpui::size;
 use gpui::App;
 use gpui::AppContext;
 use gpui::Bounds;
-use gpui::Context;
 use gpui::Entity;
-use gpui::IntoElement;
-use gpui::Render;
 use gpui::SharedString;
-use gpui::Window;
-use silvestris::chrome::WindowFrame;
 use silvestris::file_browser::info::view::FileInfoView;
 use silvestris::file_browser::info::StandardTypes;
 use silvestris::file_browser::FileTarget;
@@ -73,10 +70,9 @@ impl InfoPanel {
             Bounds::centered(None, size(px(320.), px(400.)), cx),
         )
         .parent(self.owner);
+        // `FileInfoView` draws its own panel frame, so it is the whole window.
         let info_view = self.info_view.clone();
-        let opened = window_controller::open(request, cx, move |id, _window, cx| {
-            cx.new(|_| PanelWindow { id, info_view })
-        });
+        let opened = window_controller::open(request, cx, move |_, _, _| info_view);
         match opened {
             Ok((id, _)) => {
                 self.panel = Some(id);
@@ -114,21 +110,5 @@ fn panel_title(targets: &[FileTarget]) -> SharedString {
     match targets {
         [only] => format!("{} Info", only.entry.name).into(),
         _ => "Multiple Items Info".into(),
-    }
-}
-
-/// The panel window's content. The controller's record owns the title.
-struct PanelWindow {
-    id: AppWindowId,
-    info_view: Entity<FileInfoView>,
-}
-
-impl Render for PanelWindow {
-    fn render(&mut self, _: &mut Window, cx: &mut Context<Self>) -> impl IntoElement {
-        let title = window_controller::record(self.id, cx)
-            .map_or_else(|| "Info".into(), |record| record.title);
-        WindowFrame::new(title)
-            .role(WindowRole::Panel)
-            .child(self.info_view.clone())
     }
 }
