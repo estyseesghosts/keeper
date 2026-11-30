@@ -10,7 +10,6 @@ use std::rc::Rc;
 use gpui::div;
 use gpui::px;
 use gpui::size;
-use gpui::AnyWindowHandle;
 use gpui::App;
 use gpui::AppContext;
 use gpui::Bounds;
@@ -18,12 +17,13 @@ use gpui::Context;
 use gpui::Entity;
 use gpui::IntoElement;
 use gpui::ParentElement;
-use gpui::Point;
 use gpui::Render;
 use gpui::SharedString;
 use gpui::Styled;
+use gpui::Subscription;
 use gpui::Window;
 use silvestris::chrome::WindowFrame;
+use silvestris::command::CommandRegistry;
 use silvestris::command::CommandScope;
 use silvestris::controls::text_field::TextField;
 use silvestris::controls::text_field::TextFieldEvent;
@@ -55,11 +55,9 @@ use silvestris::window_controller::ControllerEvent;
 use silvestris::window_controller::WindowRequest;
 use silvestris::window_role::WindowRole;
 use silvestris_controls::path_control::LocationId;
-use silvestris_views::source_list::SourceListEvent;
 
 use crate::app::KeeperApp;
 use crate::browser::KeeperBrowser;
-use crate::commands::info as info_command;
 use crate::info_window::InfoPanel;
 use crate::menus;
 use crate::search::KeeperSearch;
@@ -78,9 +76,6 @@ const KEEPER_SHELL_GEOMETRY: ShellGeometry = ShellGeometry {
     workspace_min: 320.0,
     hysteresis: 16.0,
 };
-
-/// The default width of the source list, before persistence (Task 11).
-const DEFAULT_SIDEBAR_WIDTH: f32 = 200.0;
 
 /// Initial size of a normal Keeper window.
 const INITIAL_SIZE: (f32, f32) = (820.0, 520.0);
@@ -204,7 +199,6 @@ pub struct KeeperWindow {
     sidebar: KeeperSidebar,
     search: KeeperSearch,
     info_panel: Rc<RefCell<InfoPanel>>,
-    window_handle: AnyWindowHandle,
     /// Last location synced to the sidebar, to avoid redundant updates.
     last_synced_location: Option<SharedString>,
     /// Last view mode captured for restoration, to avoid redundant captures.
@@ -220,6 +214,16 @@ pub struct KeeperWindow {
     menu_models: Vec<MenuModel>,
     /// Last captured sidebar width, for restoration.
     sidebar_width: Option<f32>,
+    /// Event reactions that live exactly as long as the window.
+    _subscriptions: Vec<Subscription>,
+}
+
+/// What a window starts from.
+enum InitialState {
+    /// A fresh window, which takes the new-window preferences.
+    New,
+    /// A saved window, whose descriptor wins over the preferences.
+    Restored(Box<BrowserDescriptor>),
 }
 
 impl KeeperWindow {
@@ -231,212 +235,7 @@ impl KeeperWindow {
         cx: &mut Context<Self>,
         location: LocationId,
     ) -> Self {
-        let browser = KeeperBrowser::new(app, window, cx, location);
-        let window_handle = window.window_handle();
-        let sidebar = KeeperSidebar::new(app, cx);
-        let search = KeeperSearch::new(app, &browser, window, cx)
-            .expect("the standard filesystem provider supports search");
-        let info_panel = Rc::new(RefCell::new(InfoPanel::new(app, browser.view(), cx)));
-        let registry = browser.registry.clone();
-        let mut this = Self {
-            id,
-            app: app.clone(),
-            browser,
-            sidebar,
-            search,
-            info_panel,
-            window_handle,
-            last_synced_location: None,
-            last_captured_view_mode: None,
-            pending_menu: None,
-            context_menu: None,
-            menu_bar: cx.new(|cx| MenuBar::new(Vec::new(), registry.clone(), window, cx)),
-            menu_models: Vec::new(),
-            sidebar_width: None,
-        };
-        // Install Keeper-specific and Silvestris standard command handlers on
-        // this window's registry.
-        menus::install(&registry, app, cx);
-        // Build the Finder menu models and install them on the menu bar.
-        this.menu_models = menus::finder_models(&this.browser.registry, cx);
-        cx.update_entity(&this.menu_bar, |mb, cx| {
-            mb.set_models(this.menu_models.clone(), cx);
-        });
-        // Rebuild menu models (Window list, enabled state) whenever windows
-        // open, close or change activation.
-        let menu_bar = this.menu_bar.clone();
-        let registry = this.browser.registry.clone();
-        window_controller::subscribe(
-            move |event, cx| {
-                if matches!(
-                    event,
-                    ControllerEvent::Opened(_)
-                        | ControllerEvent::Activated(_)
-                        | ControllerEvent::Closed { .. }
-                ) {
-                    let models = menus::finder_models(&registry, cx);
-                    cx.update_entity(&menu_bar, |mb, cx| {
-                        mb.set_models(models, cx);
-                    });
-                }
-            },
-            cx,
-        );
-        let app_clone = app.clone();
-        let source_list = this.sidebar.source_list.clone();
-        let model = this.browser.model.clone();
-        // Load provider places asynchronously, then install them on the
-        // sidebar. Discovery belongs on the background executor.
-        let places_task = app_clone.provider.places(cx);
-        cx.spawn(async move |this, cx| match places_task.await {
-            Ok(places) => {
-                let _ = this.update(cx, |window, cx| {
-                    window.sidebar.set_places(places, cx);
-                });
-            }
-            Err(error) => {
-                eprintln!("keeper: could not load sidebar places: {error}");
-            }
-        })
-        .detach();
-        // Source-list selection navigates the browser to the selected place.
-        let app2 = app_clone.clone();
-        let model2 = model.clone();
-        cx.subscribe_in(
-            &source_list,
-            window,
-            move |_sidebar, source_list, event, window, cx| {
-                let _ = source_list;
-                let _ = window;
-                match event {
-                    SourceListEvent::Selected(id) => {
-                        let location: LocationId = id.clone().into();
-                        let model = model2.clone();
-                        let app = app2.clone();
-                        model.update(cx, |model, cx| {
-                            model.navigate(location, cx);
-                        });
-                        let _ = app;
-                    }
-                    SourceListEvent::Expanded { id, expanded } => {
-                        let _ = cx.update_entity(&source_list, |list, cx| {
-                            list.set_expanded(id, *expanded, cx);
-                        });
-                    }
-                    SourceListEvent::Dropped { .. } => {}
-                    _ => {}
-                }
-            },
-        )
-        .detach();
-        // Search field: typing starts a search; clearing restores the browser.
-        let field = this.search.field().clone();
-        cx.subscribe_in(
-            &field,
-            window,
-            move |window_search, field, event, _window, cx| {
-                let _ = _window;
-                match event {
-                    TextFieldEvent::Changed => {
-                        let text = field.read(cx).text().to_string();
-                        if text.is_empty() {
-                            window_search.search.stop_search();
-                        } else {
-                            window_search.search.start_search(&text, cx);
-                        }
-                        cx.notify();
-                    }
-                    TextFieldEvent::Submitted => {}
-                    TextFieldEvent::EndedEditing => {}
-                }
-            },
-        )
-        .detach();
-        // Search view events: reveal hits in the normal browser.
-        let search_view_entity = this.search.view.clone();
-        cx.subscribe_in(
-            &search_view_entity,
-            window,
-            move |window_search, _search_view, event, _window, cx| {
-                window_search.search.route_event(event, cx);
-            },
-        )
-        .detach();
-        // Context menu events: build a menu from the command registry.
-        let view = this.browser.view.clone();
-        let registry = this.browser.registry.clone();
-        let pending = Rc::new(RefCell::new(
-            None as Option<(Vec<MenuEntry>, Point<gpui::Pixels>)>,
-        ));
-        let pending_for_menu = pending.clone();
-        cx.subscribe_in(&view, window, move |window, _view, event, _window, cx| {
-            let _ = window;
-            if let FileBrowserViewEvent::ContextMenu { target, position } = event {
-                let ids: &[&str] = if target.is_some() {
-                    &[
-                        silvestris::file_browser::commands::OPEN,
-                        silvestris::file_browser::commands::REVEAL,
-                        silvestris::file_browser::commands::RENAME,
-                        silvestris::file_browser::commands::COPY,
-                        silvestris::file_browser::commands::CUT,
-                        silvestris::file_browser::commands::COPY_PATH,
-                        silvestris::file_browser::commands::TRASH,
-                        crate::commands::INFO,
-                    ]
-                } else {
-                    &[
-                        silvestris::file_browser::commands::NEW_FOLDER,
-                        silvestris::file_browser::commands::PASTE,
-                    ]
-                };
-                let entries: Vec<MenuEntry> = ids
-                    .iter()
-                    .map(|id| MenuEntry::Command(CommandId::new(*id)))
-                    .collect();
-                *pending_for_menu.borrow_mut() = Some((entries, *position));
-                // Notify the window so render picks up the pending menu.
-                cx.notify();
-            }
-        })
-        .detach();
-        // Register the Get Info command on the browser's registry.
-        let info_panel_for_cmd = this.info_panel.clone();
-        let view_for_info = view.clone();
-        registry
-            .update(cx, |registry, cx| {
-                registry.register(
-                    CommandDescriptor::action(crate::commands::INFO, "Get Info")
-                        .shortcut("secondary-i"),
-                    move |_, window, cx| {
-                        let _ = window;
-                        let targets = view_for_info.read(cx).targets(cx);
-                        if targets.is_empty() {
-                            return;
-                        }
-                        info_panel_for_cmd.borrow_mut().update_from_selection(cx);
-                        info_panel_for_cmd.borrow_mut().open_or_activate(cx);
-                    },
-                    cx,
-                )
-            })
-            .expect("get info command registers once");
-        // Capture the initial content descriptor for restoration.
-        this.record_content_descriptor(cx);
-        // Re-capture whenever the browser changes (navigation, view mode,
-        // selection, etc.) so restoration stays current.
-        let this_id = this.id;
-        let browser_view = this.browser.view.clone();
-        let app_for_record = this.app.clone();
-        let registry_for_record = this.browser.registry.clone();
-        cx.observe(&browser_view, move |_this, _view, cx| {
-            let _ = app_for_record;
-            let _ = registry_for_record;
-            // We can't call this.record_content_descriptor here because we
-            // don't have &mut self. Instead, notify so Render can capture.
-            cx.notify();
-        })
-        .detach();
-        this
+        Self::build(id, app, window, cx, location, InitialState::New)
     }
 
     /// Restore a window from a saved `BrowserDescriptor` and location.
@@ -448,39 +247,125 @@ impl KeeperWindow {
         location: LocationId,
         descriptor: BrowserDescriptor,
     ) -> Self {
-        let browser = KeeperBrowser::new(app, window, cx, location);
-        let window_handle = window.window_handle();
+        let initial = InitialState::Restored(Box::new(descriptor));
+        Self::build(id, app, window, cx, location, initial)
+    }
+
+    fn build(
+        id: AppWindowId,
+        app: &Rc<KeeperApp>,
+        window: &mut Window,
+        cx: &mut Context<Self>,
+        location: LocationId,
+        initial: InitialState,
+    ) -> Self {
+        let mut browser = KeeperBrowser::new(app, window, cx, location);
+        let sidebar_width = match &initial {
+            InitialState::New => {
+                let preferences = app.preferences.read(cx).value();
+                let view_mode = preferences.default_view_mode;
+                let show_hidden = preferences.show_hidden;
+                browser
+                    .view
+                    .update(cx, |view, cx| view.set_view(view_mode, cx));
+                browser
+                    .model
+                    .update(cx, |model, cx| model.set_show_hidden(show_hidden, cx));
+                None
+            }
+            InitialState::Restored(descriptor) => {
+                browser.apply_descriptor(descriptor, cx);
+                descriptor.sidebar_width
+            }
+        };
         let sidebar = KeeperSidebar::new(app, cx);
         let search = KeeperSearch::new(app, &browser, window, cx)
             .expect("the standard filesystem provider supports search");
         let info_panel = Rc::new(RefCell::new(InfoPanel::new(app, browser.view(), cx)));
         let registry = browser.registry.clone();
-        let mut this = Self {
+        let menu_bar = cx.new(|cx| MenuBar::new(Vec::new(), registry.clone(), window, cx));
+
+        menus::install(&registry, app, cx);
+        Self::register_get_info(&registry, &browser, &info_panel, cx);
+        let menu_models = menus::finder_models(&registry, cx);
+        menu_bar.update(cx, |menu_bar, cx| {
+            menu_bar.set_models(menu_models.clone(), cx);
+        });
+        Self::follow_window_list(&registry, &menu_bar, cx);
+        Self::load_places(app, cx);
+
+        let subscriptions = vec![
+            cx.subscribe_in(&sidebar.source_list, window, |this, _, event, _, cx| {
+                let model = this.browser.model.clone();
+                this.sidebar.route_event(event, model, cx);
+            }),
+            cx.subscribe_in(&search.field(), window, |this, field, event, _, cx| {
+                this.search_field_event(field, event, cx);
+            }),
+            cx.subscribe_in(&search.view, window, |this, _, event, _, cx| {
+                this.search.route_event(event, cx);
+            }),
+            cx.subscribe_in(&browser.view, window, |this, _, event, _, cx| {
+                this.browser_view_event(event, cx);
+            }),
+            // Render captures the descriptor, so a view change only redraws.
+            cx.observe(&browser.view, |_, _, cx| cx.notify()),
+        ];
+
+        let this = Self {
             id,
             app: app.clone(),
             browser,
             sidebar,
             search,
             info_panel,
-            window_handle,
             last_synced_location: None,
             last_captured_view_mode: None,
             pending_menu: None,
             context_menu: None,
-            menu_bar: cx.new(|cx| MenuBar::new(Vec::new(), registry.clone(), window, cx)),
-            menu_models: Vec::new(),
-            sidebar_width: descriptor.sidebar_width,
+            menu_bar,
+            menu_models,
+            sidebar_width,
+            _subscriptions: subscriptions,
         };
-        // Apply the saved descriptor to the browser view.
-        this.browser.apply_descriptor(&descriptor, cx);
-        // Install commands and menus (same as new).
-        menus::install(&registry, app, cx);
-        this.menu_models = menus::finder_models(&this.browser.registry, cx);
-        cx.update_entity(&this.menu_bar, |mb, cx| {
-            mb.set_models(this.menu_models.clone(), cx);
-        });
-        let menu_bar = this.menu_bar.clone();
-        let registry = this.browser.registry.clone();
+        this.record_content_descriptor(cx);
+        this
+    }
+
+    fn register_get_info(
+        registry: &Entity<CommandRegistry>,
+        browser: &KeeperBrowser,
+        info_panel: &Rc<RefCell<InfoPanel>>,
+        cx: &mut App,
+    ) {
+        let info_panel = info_panel.clone();
+        let view = browser.view();
+        registry
+            .update(cx, |registry, cx| {
+                registry.register(
+                    CommandDescriptor::action(crate::commands::INFO, "Get Info")
+                        .shortcut("secondary-i"),
+                    move |_, _, cx| {
+                        if view.read(cx).targets(cx).is_empty() {
+                            return;
+                        }
+                        info_panel.borrow_mut().update_from_selection(cx);
+                        info_panel.borrow_mut().open_or_activate(cx);
+                    },
+                    cx,
+                )
+            })
+            .expect("get info command registers once");
+    }
+
+    /// Rebuild the menu models whenever windows open, close or activate.
+    fn follow_window_list(
+        registry: &Entity<CommandRegistry>,
+        menu_bar: &Entity<MenuBar>,
+        cx: &mut App,
+    ) {
+        let registry = registry.clone();
+        let menu_bar = menu_bar.clone();
         window_controller::subscribe(
             move |event, cx| {
                 if matches!(
@@ -490,19 +375,21 @@ impl KeeperWindow {
                         | ControllerEvent::Closed { .. }
                 ) {
                     let models = menus::finder_models(&registry, cx);
-                    cx.update_entity(&menu_bar, |mb, cx| {
-                        mb.set_models(models, cx);
+                    menu_bar.update(cx, |menu_bar, cx| {
+                        menu_bar.set_models(models, cx);
                     });
                 }
             },
             cx,
         );
-        let app_clone = app.clone();
-        let source_list = this.sidebar.source_list.clone();
-        let model = this.browser.model.clone();
-        let places_task = app_clone.provider.places(cx);
-        cx.spawn(async move |this, cx| match places_task.await {
+    }
+
+    /// Load provider places and install them on the sidebar.
+    fn load_places(app: &Rc<KeeperApp>, cx: &mut Context<Self>) {
+        let places = app.provider.places(cx);
+        cx.spawn(async move |this, cx| match places.await {
             Ok(places) => {
+                // Failure means the window closed before the places arrived.
                 let _ = this.update(cx, |window, cx| {
                     window.sidebar.set_places(places, cx);
                 });
@@ -512,123 +399,53 @@ impl KeeperWindow {
             }
         })
         .detach();
-        let app2 = app_clone.clone();
-        let model2 = model.clone();
-        cx.subscribe_in(
-            &source_list,
-            window,
-            move |_sidebar, source_list, event, window, cx| {
-                let _ = source_list;
-                let _ = window;
-                match event {
-                    SourceListEvent::Selected(id) => {
-                        let location: LocationId = id.clone().into();
-                        let model = model2.clone();
-                        let app = app2.clone();
-                        model.update(cx, |model, cx| {
-                            model.navigate(location, cx);
-                        });
-                        let _ = app;
-                    }
-                    SourceListEvent::Expanded { id, expanded } => {
-                        let _ = cx.update_entity(&source_list, |list, cx| {
-                            list.set_expanded(id, *expanded, cx);
-                        });
-                    }
-                    SourceListEvent::Dropped { .. } => {}
-                    _ => {}
-                }
-            },
-        )
-        .detach();
-        let field = this.search.field().clone();
-        cx.subscribe_in(
-            &field,
-            window,
-            move |window_search, field, event, _window, cx| {
-                let _ = _window;
-                match event {
-                    TextFieldEvent::Changed => {
-                        let text = field.read(cx).text().to_string();
-                        if text.is_empty() {
-                            window_search.search.stop_search();
-                        } else {
-                            window_search.search.start_search(&text, cx);
-                        }
-                        cx.notify();
-                    }
-                    TextFieldEvent::Submitted => {}
-                    TextFieldEvent::EndedEditing => {}
-                }
-            },
-        )
-        .detach();
-        let search_view_entity = this.search.view.clone();
-        cx.subscribe_in(
-            &search_view_entity,
-            window,
-            move |window_search, _search_view, event, _window, cx| {
-                window_search.search.route_event(event, cx);
-            },
-        )
-        .detach();
-        let view = this.browser.view.clone();
-        let registry = this.browser.registry.clone();
-        let pending = Rc::new(RefCell::new(
-            None as Option<(Vec<MenuEntry>, Point<gpui::Pixels>)>,
-        ));
-        let pending_for_menu = pending.clone();
-        cx.subscribe_in(&view, window, move |window, _view, event, _window, cx| {
-            let _ = window;
-            if let FileBrowserViewEvent::ContextMenu { target, position } = event {
-                let ids: &[&str] = if target.is_some() {
-                    &[
-                        silvestris::file_browser::commands::OPEN,
-                        silvestris::file_browser::commands::REVEAL,
-                        silvestris::file_browser::commands::RENAME,
-                        silvestris::file_browser::commands::COPY,
-                        silvestris::file_browser::commands::CUT,
-                        silvestris::file_browser::commands::COPY_PATH,
-                        silvestris::file_browser::commands::TRASH,
-                        crate::commands::INFO,
-                    ]
+    }
+
+    fn search_field_event(
+        &mut self,
+        field: &Entity<TextField>,
+        event: &TextFieldEvent,
+        cx: &mut Context<Self>,
+    ) {
+        match event {
+            TextFieldEvent::Changed => {
+                let text = field.read(cx).text().to_string();
+                if text.is_empty() {
+                    self.search.stop_search();
                 } else {
-                    &[
-                        silvestris::file_browser::commands::NEW_FOLDER,
-                        silvestris::file_browser::commands::PASTE,
-                    ]
-                };
-                let entries: Vec<MenuEntry> = ids
-                    .iter()
-                    .map(|id| MenuEntry::Command(CommandId::new(*id)))
-                    .collect();
-                *pending_for_menu.borrow_mut() = Some((entries, *position));
+                    self.search.start_search(&text, cx);
+                }
                 cx.notify();
             }
-        })
-        .detach();
-        let info_panel_for_cmd = this.info_panel.clone();
-        let view_for_info = view.clone();
-        registry
-            .update(cx, |registry, cx| {
-                registry.register(
-                    CommandDescriptor::action(crate::commands::INFO, "Get Info")
-                        .shortcut("secondary-i"),
-                    move |_, window, cx| {
-                        let _ = window;
-                        let targets = view_for_info.read(cx).targets(cx);
-                        if targets.is_empty() {
-                            return;
-                        }
-                        info_panel_for_cmd.borrow_mut().update_from_selection(cx);
-                        info_panel_for_cmd.borrow_mut().open_or_activate(cx);
-                    },
-                    cx,
-                )
-            })
-            .expect("get info command registers once");
-        this.record_content_descriptor(cx);
-        this
+            TextFieldEvent::Submitted | TextFieldEvent::EndedEditing => {}
+        }
+    }
+
+    /// Remember a context-menu request for the next render.
+    fn browser_view_event(&mut self, event: &FileBrowserViewEvent, cx: &mut Context<Self>) {
+        let FileBrowserViewEvent::ContextMenu { target, position } = event else {
+            return;
+        };
+        let ids: &[&str] = if target.is_some() {
+            &[
+                commands::OPEN,
+                commands::REVEAL,
+                commands::RENAME,
+                commands::COPY,
+                commands::CUT,
+                commands::COPY_PATH,
+                commands::TRASH,
+                crate::commands::INFO,
+            ]
+        } else {
+            &[commands::NEW_FOLDER, commands::PASTE]
+        };
+        let entries = ids
+            .iter()
+            .map(|id| MenuEntry::Command(CommandId::new(*id)))
+            .collect();
+        self.pending_menu = Some((entries, *position));
+        cx.notify();
     }
 
     /// Capture the browser's current descriptor, enrich it with host-owned
