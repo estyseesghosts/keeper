@@ -7,7 +7,6 @@
 //! restoration. One `KeeperWindow` owns exactly one `KeeperBrowser`; there
 //! are no tabs in this pass.
 
-use std::path::Path;
 use std::rc::Rc;
 
 use gpui::AnyWindowHandle;
@@ -27,9 +26,8 @@ use silvestris::file_browser::FileProvider;
 use silvestris::file_browser::FileTarget;
 use silvestris::file_browser::LocationEntry;
 use silvestris::file_browser::LocationEntryEvent;
-use silvestris::file_browser::RestoredLocation;
-use silvestris::file_browser::StdFsProvider;
 use silvestris::host;
+use silvestris::operations::OperationQueueEvent;
 use silvestris::operations::OperationRequest;
 use silvestris::transient::TransientLayer;
 use silvestris_controls::path_control::LocationId;
@@ -37,7 +35,8 @@ use silvestris_controls::path_control::LocationId;
 use crate::app::KeeperApp;
 use crate::go_to_folder;
 use crate::keeper_window;
-use crate::operations;
+use crate::status;
+use crate::status::Reporter;
 
 /// One window's browser.
 pub struct KeeperBrowser {
@@ -45,20 +44,13 @@ pub struct KeeperBrowser {
     pub view: Entity<FileBrowserView>,
     pub registry: Entity<CommandRegistry>,
     _subscriptions: Vec<Subscription>,
-    app: Rc<KeeperApp>,
-    /// Handle of the window this browser belongs to, so operations report
-    /// progress against the correct window.
-    owner: AnyWindowHandle,
-    /// Transient layer for dialogs such as Go to Folder.
-    transient_layer: Entity<TransientLayer>,
-    /// Go to Folder entry, created once and reused.
-    location_entry: Entity<LocationEntry>,
 }
 
 impl KeeperBrowser {
-    /// Show `location` in a new browser.
+    /// Show `location` in a new browser that reports to `reporter`.
     pub fn new(
         app: &Rc<KeeperApp>,
+        reporter: &Reporter,
         window: &mut Window,
         cx: &mut App,
         location: LocationId,
@@ -66,22 +58,16 @@ impl KeeperBrowser {
         let provider: Rc<dyn FileProvider> = app.provider.clone();
         let model = cx.new(|cx| FileBrowserModel::new(provider, location, cx));
         let owner = window.window_handle();
-        let app = app.clone();
-        let options = Self::view_options(app.clone(), owner);
+        let options = Self::view_options(app.clone(), reporter.clone(), owner);
         let view = cx.new(|cx| FileBrowserView::new(model.clone(), options, window, cx));
         let registry = cx.new(|_| CommandRegistry::default());
         let transient_layer = cx.new(|cx| TransientLayer::new(window, cx));
         let location_entry = cx.new(|cx| {
-            LocationEntry::new(
-                model.clone(),
-                "goto-location",
-                transient_layer.clone(),
-                window,
-                cx,
-            )
+            LocationEntry::new(model.clone(), "goto-location", transient_layer, window, cx)
         });
         let command_options = Self::command_options(
-            app.clone(),
+            app,
+            reporter,
             model.clone(),
             view.clone(),
             location_entry.clone(),
@@ -94,100 +80,91 @@ impl KeeperBrowser {
             cx,
         ) {
             Ok(following) => subscriptions.push(following),
-            Err(error) => eprintln!("keeper: could not install browser commands: {error}"),
+            Err(error) => {
+                eprintln!("keeper: could not install browser commands: {error}");
+                reporter.status("File commands are not available in this window.", cx);
+            }
         }
-        let view_app = app.clone();
-        let route_model = model.clone();
-        let route_view = view.clone();
-        subscriptions.push(cx.subscribe(&view, move |view, event, cx| {
-            let app = view_app.clone();
-            let _ = view;
-            match event {
+        subscriptions.push(cx.subscribe(&view, {
+            let app = app.clone();
+            let reporter = reporter.clone();
+            let model = model.clone();
+            move |_, event, cx| match event {
                 FileBrowserViewEvent::Dropped(request) => {
-                    operations::submit(&app, request.clone(), owner, cx);
+                    reporter.submit(&app, request.clone(), owner, cx);
                 }
                 FileBrowserViewEvent::DropRejected(rejection) => {
-                    eprintln!("keeper: drop rejected: {rejection:?}");
+                    reporter.status(status::rejection_message(*rejection), cx);
                 }
                 FileBrowserViewEvent::Failed(error) => {
-                    eprintln!("keeper: browser error: {error:?}");
+                    eprintln!("keeper: browser error: {error}");
+                    reporter.status(error.to_string(), cx);
                 }
                 FileBrowserViewEvent::Activated(targets) => {
-                    let model = route_model.clone();
-                    Self::activate_targets(&app, targets.clone(), model, cx);
+                    Self::activate_targets(&app, &reporter, targets.clone(), model.clone(), cx);
                 }
+                // Selection, navigation and menus are the window's concern.
                 _ => {}
             }
         }));
-        let entry_app = app.clone();
-        let entry_model = model.clone();
-        subscriptions.push(cx.subscribe(&location_entry, move |_, event, cx| {
-            let app = entry_app.clone();
-            let model = entry_model.clone();
-            Self::handle_location_entry(&app, model, event, cx);
+        // Every window applies every report; each view decides whether its
+        // folder was affected.
+        subscriptions.push(cx.subscribe(&app.queue, {
+            let reporter = reporter.clone();
+            let view = view.downgrade();
+            move |_, event, cx| {
+                if let OperationQueueEvent::Finished { id, report } = event {
+                    // Failure means the window closed during the operation.
+                    let _ = view.update(cx, |view, cx| view.apply_report(report, cx));
+                    reporter.finished(*id, report, cx);
+                }
+            }
+        }));
+        // A resolved Go to Folder navigates. The sheet shows rejections.
+        subscriptions.push(cx.subscribe(&location_entry, {
+            let model = model.clone();
+            move |_, event, cx| {
+                if let LocationEntryEvent::Resolved(location) = event {
+                    model.update(cx, |model, cx| model.navigate(location.clone(), cx));
+                }
+            }
         }));
         Self {
             model,
             view,
             registry,
             _subscriptions: subscriptions,
-            app,
-            owner,
-            transient_layer,
-            location_entry,
-        }
-    }
-
-    /// Handle a resolved Go to Folder location: navigate the browser there.
-    fn handle_location_entry(
-        app: &Rc<KeeperApp>,
-        model: Entity<FileBrowserModel>,
-        event: &LocationEntryEvent,
-        cx: &mut App,
-    ) {
-        match event {
-            LocationEntryEvent::Resolved(location) => {
-                model.update(cx, |model, cx| {
-                    model.navigate(location.clone(), cx);
-                });
-                let _ = app;
-            }
-            LocationEntryEvent::Rejected(error) => {
-                eprintln!("keeper: Go to Folder rejected: {error}");
-                let _ = app;
-            }
-            LocationEntryEvent::Edited | LocationEntryEvent::Cancelled => {
-                let _ = (app, model);
-            }
-            _ => {}
         }
     }
 
     /// Build the view options: multiple selection, drops, and a rename
     /// callback that submits through the shared operation queue.
-    fn view_options(app: Rc<KeeperApp>, owner: AnyWindowHandle) -> FileBrowserViewOptions {
-        let rename_app = app.clone();
-        let rename_owner = owner;
+    fn view_options(
+        app: Rc<KeeperApp>,
+        reporter: Reporter,
+        owner: AnyWindowHandle,
+    ) -> FileBrowserViewOptions {
         FileBrowserViewOptions::new()
             .allows_multiple(true)
             .accepts_drops(true)
             .on_rename(move |_location, id, name, cx| {
-                let Some(path) = rename_app.provider.resolve(id) else {
+                let Some(path) = app.provider.resolve(id) else {
+                    reporter.status("That item can\u{2019}t be renamed.", cx);
                     return false;
                 };
                 let request = OperationRequest::Rename {
                     source: path,
                     new_name: name.into(),
                 };
-                operations::submit(&rename_app, request, rename_owner, cx)
+                reporter.submit(&app, request, owner, cx)
             })
     }
 
-    /// Browser command options. `submit` is real; `open`, `reveal`,
-    /// `home`, and `go_to_location` are wired to Keeper's activation
-    /// policy.
+    /// Browser command options: `submit`, `open`, `reveal`, `home` and
+    /// `go_to_location`.
     fn command_options(
-        app: Rc<KeeperApp>,
+        app: &Rc<KeeperApp>,
+        reporter: &Reporter,
         model: Entity<FileBrowserModel>,
         view: Entity<FileBrowserView>,
         location_entry: Entity<LocationEntry>,
@@ -196,35 +173,30 @@ impl KeeperBrowser {
         if let Some(home) = app.provider.home() {
             options = options.home(home);
         }
-        let submit_app = app.clone();
-        options = options.submit(move |request, window, cx| {
-            operations::submit(&submit_app, request, window.window_handle(), cx);
+        options = options.submit({
+            let app = app.clone();
+            let reporter = reporter.clone();
+            move |request, window, cx| {
+                reporter.submit(&app, request, window.window_handle(), cx);
+            }
         });
-        // Activation policy: folder(s) navigate or open in new windows;
-        // ordinary files open through the host default handler.
-        let open_app = app.clone();
-        let open_model = model.clone();
-        options = options.open(move |targets, _window, cx| {
-            Self::activate_targets(&open_app, targets, open_model.clone(), cx);
+        options = options.open({
+            let app = app.clone();
+            let reporter = reporter.clone();
+            let model = model.clone();
+            move |targets, _window, cx| {
+                Self::activate_targets(&app, &reporter, targets, model.clone(), cx);
+            }
         });
-        // Reveal: navigate to each item's enclosing folder and select it.
-        let reveal_app = app.clone();
-        let reveal_model = model.clone();
-        let reveal_view = view.clone();
-        options = options.reveal(move |targets, _window, cx| {
-            Self::reveal_items(
-                &reveal_app,
-                targets,
-                reveal_model.clone(),
-                reveal_view.clone(),
-                cx,
-            );
+        options = options.reveal({
+            let app = app.clone();
+            move |targets, _window, cx| {
+                Self::reveal_items(&app, targets, &model, &view, cx);
+            }
         });
-        // Go to Folder: ask for a path in a sheet.
-        options = options
-            .go_to_location(move |window, cx| go_to_folder::present(&location_entry, window, cx));
-        // Keeper has no undo, so Silvestris publishes Undo as disabled.
-        options
+        // Go to Folder asks for a path in a sheet. Keeper has no undo, so
+        // Silvestris publishes Undo as disabled.
+        options.go_to_location(move |window, cx| go_to_folder::present(&location_entry, window, cx))
     }
 
     /// Activation policy for `browser.open` and double-click activation.
@@ -235,34 +207,33 @@ impl KeeperBrowser {
     /// through the host; mixed selections apply the rules per item.
     fn activate_targets(
         app: &Rc<KeeperApp>,
+        reporter: &Reporter,
         targets: Vec<FileTarget>,
         model: Entity<FileBrowserModel>,
         cx: &mut App,
     ) {
-        if targets.len() == 1 {
-            let target = &targets[0];
+        let single = targets.len() == 1;
+        for target in targets {
+            let name = &target.entry.name;
             let Some(path) = app.provider.resolve(&target.entry.location) else {
-                return;
+                reporter.status(format!("\u{201c}{name}\u{201d} could not be opened."), cx);
+                continue;
             };
-            if target.entry.is_dir {
+            let opened = if !target.entry.is_dir {
+                host::open_with(&path, None, cx).map_err(|error| error.to_string())
+            } else if single {
                 model.update(cx, |model, cx| {
                     model.navigate(target.entry.location.clone(), cx);
                 });
-            } else if let Err(error) = host::open_with(&path, None, cx) {
-                eprintln!("keeper: could not open {path:?}: {error}");
-            }
-            return;
-        }
-        for target in targets {
-            let Some(path) = app.provider.resolve(&target.entry.location) else {
-                continue;
+                Ok(())
+            } else {
+                keeper_window::open(app, &path, cx)
+                    .map(|_| ())
+                    .map_err(|error| error.to_string())
             };
-            if target.entry.is_dir {
-                if let Err(error) = keeper_window::open(app, &path, cx) {
-                    eprintln!("keeper: could not open {path:?}: {error}");
-                }
-            } else if let Err(error) = host::open_with(&path, None, cx) {
-                eprintln!("keeper: could not open {path:?}: {error}");
+            if let Err(error) = opened {
+                eprintln!("keeper: could not open {}: {error}", path.display());
+                reporter.status(format!("\u{201c}{name}\u{201d} could not be opened."), cx);
             }
         }
     }
@@ -271,26 +242,15 @@ impl KeeperBrowser {
     fn reveal_items(
         app: &Rc<KeeperApp>,
         targets: Vec<FileTarget>,
-        model: Entity<FileBrowserModel>,
-        view: Entity<FileBrowserView>,
+        model: &Entity<FileBrowserModel>,
+        view: &Entity<FileBrowserView>,
         cx: &mut App,
     ) {
         for target in targets {
-            let parent = target.parent.clone();
-            let location = target.entry.location.clone();
-            model.update(cx, |model, cx| {
-                model.navigate(parent, cx);
-            });
-            // After the listing arrives, select the revealed item by path.
-            let app = app.clone();
-            view.update(cx, |view, cx| {
-                view.restore_position(
-                    Some(app.provider.resolve(&location).unwrap_or_default()),
-                    None,
-                    cx,
-                );
-            });
-            let _ = app;
+            model.update(cx, |model, cx| model.navigate(target.parent.clone(), cx));
+            // The view selects the path once the listing arrives.
+            let path = app.provider.resolve(&target.entry.location);
+            view.update(cx, |view, cx| view.restore_position(path, None, cx));
         }
     }
 
@@ -300,18 +260,11 @@ impl KeeperBrowser {
         self.view.clone()
     }
 
-    /// The command registry the window scopes commands to.
-    #[must_use]
-    pub fn registry(&self) -> Entity<CommandRegistry> {
-        self.registry.clone()
-    }
-
     /// Capture the browser's current state for restoration. Host-owned fields
     /// (sidebar width) are added by the window before storing.
     #[must_use]
     pub fn capture_descriptor(&self, cx: &App) -> Option<BrowserDescriptor> {
-        let view = self.view.read(cx);
-        BrowserDescriptor::capture(&view, cx)
+        BrowserDescriptor::capture(self.view.read(cx), cx)
     }
 
     /// Apply a restored descriptor to the already-opened view. The location
@@ -320,16 +273,5 @@ impl KeeperBrowser {
         self.view.update(cx, |view, cx| {
             descriptor.apply(view, cx);
         });
-    }
-
-    /// Resolve where a restored descriptor should open. `readable` checks the
-    /// host filesystem (it may block, so call it off the UI thread for remote
-    /// volumes).
-    #[must_use]
-    pub fn resolve_location(
-        descriptor: &BrowserDescriptor,
-        readable: impl Fn(&std::path::Path) -> bool,
-    ) -> RestoredLocation {
-        descriptor.location(readable)
     }
 }

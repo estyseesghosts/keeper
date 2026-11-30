@@ -14,21 +14,45 @@ use gpui::AppContext;
 use gpui::Entity;
 use silvestris::core::layout::SidebarPreference;
 use silvestris::file_browser;
+use silvestris::file_browser::transfer::plan_drop;
+use silvestris::file_browser::transfer::DragSource;
+use silvestris::file_browser::transfer::DropRejection;
 use silvestris::file_browser::Favorites;
 use silvestris::file_browser::FileBrowserModel;
 use silvestris::file_browser::FilePlace;
 use silvestris::file_browser::FileProvider;
 use silvestris::file_browser::PlaceSection;
 use silvestris::icons;
+use silvestris::operations::OperationRequest;
 use silvestris_controls::path_control::LocationId;
+use silvestris_views::binding::ItemId;
+use silvestris_views::drag::DragOperation;
+use silvestris_views::drag::DropPayload;
+use silvestris_views::source_list::SourceDragItem;
+use silvestris_views::source_list::SourceDrop;
 use silvestris_views::source_list::SourceList;
+use silvestris_views::source_list::SourceListDropTarget;
 use silvestris_views::source_list::SourceListEvent;
 use silvestris_views::source_list::SourceListStyle;
 
 use crate::app::KeeperApp;
+use crate::status;
 
 /// Side of a source-list icon, in logical pixels.
 const ICON_SIZE: f32 = 16.0;
+
+/// What the window should do after a source-list event.
+#[derive(Debug)]
+pub enum SidebarAction {
+    /// A place was chosen.
+    Navigated,
+    /// Favorites changed.
+    Added,
+    /// Queue a file transfer.
+    Submit(OperationRequest),
+    /// Nothing happened, for this reason.
+    Refused(&'static str),
+}
 
 /// One window's source list: provider places plus user favorites.
 pub struct KeeperSidebar {
@@ -55,6 +79,13 @@ impl KeeperSidebar {
         source_list.update(cx, |list, cx| {
             list.style(SourceListStyle::Primary, cx);
             list.set_icon_renderer(icons::source_renderer(ICON_SIZE), cx);
+            list.set_draggable(true, cx);
+            let accepts = SourceListDropTarget {
+                rows: true,
+                items: true,
+                files: false,
+            };
+            list.set_drop_target(Some(accepts), cx);
         });
         let mut preference = app.preferences.read(cx).value().sidebar;
         if let Some(width) = restored_width {
@@ -108,32 +139,16 @@ impl KeeperSidebar {
         });
     }
 
+    /// Whether the provider places have arrived.
+    #[cfg(test)]
+    pub fn has_places(&self, _: &App) -> bool {
+        !self.places.is_empty()
+    }
+
     /// Replace the provider places and rebuild the source list.
     pub fn set_places(&mut self, places: Vec<FilePlace>, cx: &mut App) {
         self.places = places;
         self.rebuild(cx);
-    }
-
-    /// Add a favorite at `path`. Returns `false` when the location is already
-    /// listed. Persists immediately.
-    pub fn add_favorite(&mut self, path: &Path, cx: &mut App) -> bool {
-        let Some(place) = self.favorite_place(path, cx) else {
-            return false;
-        };
-        if self.places.iter().any(|known| known.id == place.id) || !self.favorites.add(place) {
-            return false;
-        }
-        self.persist_favorites(cx);
-        true
-    }
-
-    /// Remove the favorite at `location`. Persists immediately.
-    pub fn remove_favorite(&mut self, location: &LocationId, cx: &mut App) -> bool {
-        let removed = self.favorites.remove(location).is_some();
-        if removed {
-            self.persist_favorites(cx);
-        }
-        removed
     }
 
     /// Persist favorites as host paths, then rebuild.
@@ -175,27 +190,157 @@ impl KeeperSidebar {
         self.preference
     }
 
-    /// Selecting a row navigates the browser; disclosure expands a section.
+    /// Selecting a row navigates the browser; disclosure expands a section;
+    /// drops reorder favorites, add favorites or transfer files.
     pub fn route_event(
         &mut self,
         event: &SourceListEvent,
         model: &Entity<FileBrowserModel>,
         cx: &mut App,
-    ) {
+    ) -> Option<SidebarAction> {
         match event {
             SourceListEvent::Selected(id) => {
                 // A row id is the location id of its place.
                 let location: LocationId = id.clone().into();
                 model.update(cx, |model, cx| model.navigate(location, cx));
+                Some(SidebarAction::Navigated)
             }
             SourceListEvent::Expanded { id, expanded } => {
                 self.source_list
                     .update(cx, |list, cx| list.set_expanded(id, *expanded, cx));
+                None
             }
-            SourceListEvent::Dropped { .. } => {}
+            SourceListEvent::Dropped {
+                payload,
+                target,
+                operation,
+            } => match payload {
+                DropPayload::Items(SourceDragItem::Row(row)) => {
+                    self.reorder_favorite(&row.id, target, cx)
+                }
+                DropPayload::Items(SourceDragItem::Items(drag)) => {
+                    let copy = *operation == DragOperation::Copy;
+                    Some(self.drop_items(&drag.ids, target, copy, cx))
+                }
+                // Host files are not accepted.
+                DropPayload::Files(_) => None,
+            },
             // A new event is ignored until it is given a meaning here.
-            _ => {}
+            _ => None,
         }
+    }
+
+    /// Move a favorite row before or after another. Touches no files.
+    fn reorder_favorite(
+        &mut self,
+        id: &str,
+        target: &SourceDrop,
+        cx: &mut App,
+    ) -> Option<SidebarAction> {
+        const REFUSED: SidebarAction =
+            SidebarAction::Refused("Only items you added to the sidebar can be reordered.");
+        let (other, after) = match target {
+            SourceDrop::Before(other) => (other, false),
+            SourceDrop::After(other) => (other, true),
+            SourceDrop::Into(_) => return Some(REFUSED),
+        };
+        if id == other {
+            return None;
+        }
+        let places = self.favorites.places();
+        let from = places.iter().position(|place| place.id.as_ref() == id);
+        let to = places.iter().position(|place| place.id.as_ref() == other);
+        let (Some(from), Some(to)) = (from, to) else {
+            return Some(REFUSED);
+        };
+        let moving = places[from].id.clone();
+        // `move_to` indexes the list with the moving row already removed.
+        let index = if from < to { to - 1 } else { to } + usize::from(after);
+        self.favorites.move_to(&moving, index);
+        self.persist_favorites(cx);
+        None
+    }
+
+    /// Browser rows dropped on a row. Folders dropped on the Places section
+    /// become favorites; anything else is copied or moved into the place.
+    /// The source list reports leaf rows only as before or after, so there is
+    /// no separate "into" gesture to distinguish the two.
+    fn drop_items(
+        &mut self,
+        ids: &[ItemId],
+        target: &SourceDrop,
+        copy: bool,
+        cx: &mut App,
+    ) -> SidebarAction {
+        let (row, after) = match target {
+            SourceDrop::Before(row) => (row, false),
+            SourceDrop::After(row) | SourceDrop::Into(row) => (row, true),
+        };
+        let place = self
+            .places
+            .iter()
+            .chain(self.favorites.places())
+            .find(|place| place.id.as_ref() == row.as_str());
+        let sources: Option<Vec<PathBuf>> =
+            ids.iter().map(|id| self.app.provider.resolve(id)).collect();
+        let (Some(place), Some(sources)) = (place, sources) else {
+            return SidebarAction::Refused(status::rejection_message(DropRejection::Unsupported));
+        };
+        let Some(destination) = self.app.provider.resolve(&place.id) else {
+            return SidebarAction::Refused(status::rejection_message(DropRejection::Unsupported));
+        };
+        if sources.iter().any(|path| destination.starts_with(path)) {
+            return SidebarAction::Refused(status::rejection_message(DropRejection::IntoItself));
+        }
+        let in_places = place.section == PlaceSection::Places;
+        if in_places && !sources.is_empty() && sources.iter().all(|path| path.is_dir()) {
+            let at = self
+                .favorites
+                .places()
+                .iter()
+                .position(|favorite| favorite.id == place.id)
+                .map(|index| index + usize::from(after));
+            return self.add_favorites(&sources, at, cx);
+        }
+        match plan_drop(
+            self.app.provider.as_ref(),
+            sources,
+            &destination,
+            DragSource::Browser,
+            copy,
+        ) {
+            Ok(request) => SidebarAction::Submit(request),
+            Err(rejection) => SidebarAction::Refused(status::rejection_message(rejection)),
+        }
+    }
+
+    /// Add folders as favorites at `at`, or at the end.
+    fn add_favorites(
+        &mut self,
+        paths: &[PathBuf],
+        mut at: Option<usize>,
+        cx: &mut App,
+    ) -> SidebarAction {
+        let mut added = false;
+        for path in paths {
+            let Some(place) = self.favorite_place(path, cx) else {
+                continue;
+            };
+            let id = place.id.clone();
+            if self.places.iter().any(|known| known.id == id) || !self.favorites.add(place) {
+                continue;
+            }
+            if let Some(index) = at.as_mut() {
+                self.favorites.move_to(&id, *index);
+                *index += 1;
+            }
+            added = true;
+        }
+        if !added {
+            return SidebarAction::Refused("That folder is already in the sidebar.");
+        }
+        self.persist_favorites(cx);
+        SidebarAction::Added
     }
 
     /// Select the row whose location is exactly `location`, otherwise clear

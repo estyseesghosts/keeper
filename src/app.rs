@@ -15,7 +15,6 @@ use silvestris::core::prefs::Loaded;
 use silvestris::file_browser::StdFsProvider;
 use silvestris::operations::OperationPresenter;
 use silvestris::operations::OperationQueue;
-use silvestris::operations::OperationQueueEvent;
 use silvestris::preferences::PreferencesWindowSlot;
 use silvestris::prefs::Preferences;
 
@@ -63,14 +62,6 @@ impl KeeperApp {
                 "keeper: preferences file did not parse ({error}); using defaults, not overwriting it"
             );
         }
-        // One queue-completion observation for the whole process, not one per
-        // window. Finished operations refresh watched folders.
-        cx.subscribe(&queue, |_, event, cx| {
-            if let OperationQueueEvent::Finished { .. } = event {
-                cx.refresh_windows();
-            }
-        })
-        .detach();
         Self {
             provider,
             queue,

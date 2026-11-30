@@ -12,8 +12,16 @@ use gpui::WindowHandle;
 use silvestris::core::command::CommandId;
 use silvestris::file_browser::FileProvider;
 use silvestris::file_browser::FileViewMode;
+use silvestris::file_browser::SearchScope;
 use silvestris::test_support;
 use silvestris::ThemePreference;
+use silvestris_views::drag::DragOperation;
+use silvestris_views::drag::DropPayload;
+use silvestris_views::source_list::SourceDragItem;
+use silvestris_views::source_list::SourceDrop;
+use silvestris_views::source_list::SourceListDrag;
+use silvestris_views::source_list::SourceListEvent;
+use silvestris_views::table_view::TableDrag;
 
 use crate::app::KeeperApp;
 use crate::keeper_window;
@@ -141,6 +149,109 @@ impl Fixture {
         panic!("the expected change to the folder never happened");
     }
 
+    fn read<R>(&mut self, read: impl FnOnce(&KeeperWindow, &gpui::App) -> R) -> R {
+        self.window
+            .read_with(&self.cx, read)
+            .expect("window is open")
+    }
+
+    fn update<R>(
+        &mut self,
+        update: impl FnOnce(&mut KeeperWindow, &mut gpui::Context<KeeperWindow>) -> R,
+    ) -> R {
+        let result = self
+            .window
+            .update(&mut self.cx, |window, _, cx| update(window, cx))
+            .expect("window is open");
+        self.draw();
+        result
+    }
+
+    fn status(&mut self) -> Option<String> {
+        self.read(|window, _| window.status_message().map(ToString::to_string))
+    }
+
+    fn id_of(&self, path: &std::path::Path) -> silvestris_controls::path_control::LocationId {
+        self.app.provider.location_for(path).expect("a location")
+    }
+
+    /// Type `text` into the toolbar search field.
+    fn search_for(&mut self, text: &str) {
+        let field = self.read(|window, _| window.search().field());
+        let handle: gpui::AnyWindowHandle = *self.window;
+        handle
+            .update(&mut self.cx, |_, window, cx| {
+                let focus = gpui::Focusable::focus_handle(field.read(cx), cx);
+                window.focus(&focus, cx);
+            })
+            .expect("window is open");
+        self.draw();
+        self.type_over(text);
+    }
+
+    fn search_text(&mut self) -> String {
+        self.read(|window, cx| window.search().field().read(cx).text().to_string())
+    }
+
+    fn searching(&mut self) -> bool {
+        self.read(|window, _| window.search().is_searching())
+    }
+
+    /// Let timers and background work run until `done` holds.
+    fn until(&mut self, what: &str, mut done: impl FnMut(&mut Self) -> bool) {
+        for _ in 0..200 {
+            self.visual()
+                .executor()
+                .advance_clock(std::time::Duration::from_millis(100));
+            self.draw();
+            if done(self) {
+                return;
+            }
+            std::thread::sleep(std::time::Duration::from_millis(10));
+        }
+        panic!("timed out waiting for {what}");
+    }
+
+    /// Select the entry at `path` in the browser.
+    fn select(&mut self, path: PathBuf) {
+        self.update(|window, cx| {
+            window.browser().view.update(cx, |view, cx| {
+                view.restore_position(Some(path), None, cx);
+            });
+        });
+    }
+
+    fn selection(&mut self) -> Vec<String> {
+        self.read(|window, cx| {
+            window
+                .browser()
+                .view
+                .read(cx)
+                .targets(cx)
+                .iter()
+                .map(|target| target.entry.name.to_string())
+                .collect()
+        })
+    }
+
+    fn drop_on_sidebar(&mut self, item: SourceDragItem, target: SourceDrop) {
+        self.update(|window, cx| {
+            window.sidebar_mut().source_list.update(cx, |_, cx| {
+                cx.emit(SourceListEvent::Dropped {
+                    payload: DropPayload::Items(item),
+                    target,
+                    operation: DragOperation::Copy,
+                });
+            });
+        });
+    }
+
+    fn favorites(&mut self) -> Vec<PathBuf> {
+        let app = self.app.clone();
+        self.cx
+            .update(|cx| app.preferences.read(cx).value().favorites.clone())
+    }
+
     fn view_mode(&mut self) -> FileViewMode {
         self.window
             .read_with(&self.cx, |window, cx| {
@@ -212,10 +323,6 @@ fn go_to_folder_sheet_navigates() {
         .executor()
         .advance_clock(std::time::Duration::from_secs(1));
     fixture.draw();
-    fixture
-        .window
-        .read_with(&fixture.cx, |window, cx| {})
-        .unwrap();
     fixture.click("go-to-folder-go");
     assert_eq!(fixture.location(), Some(child));
 }
@@ -305,4 +412,191 @@ fn customize_toolbar_opens_the_palette() {
         cx.run_until_parked();
     }
     assert!(cx.debug_bounds("toolbar-palette").is_some());
+}
+
+fn items(fixture: &Fixture, paths: &[&std::path::Path]) -> SourceDragItem {
+    let ids: Vec<_> = paths.iter().map(|path| fixture.id_of(path)).collect();
+    SourceDragItem::Items(TableDrag {
+        source: ids[0].clone(),
+        ids,
+    })
+}
+
+#[test]
+fn clearing_the_search_field_returns_to_the_browser() {
+    let mut fixture = Fixture::new("search-clear");
+    fixture.search_for("note");
+    assert!(fixture.searching());
+    fixture.keys("secondary-a backspace");
+    assert!(!fixture.searching());
+    let hits = fixture.read(|window, cx| {
+        let view = window.search().view.read(cx);
+        view.search().read(cx).hits().len()
+    });
+    assert_eq!(hits, 0);
+}
+
+#[test]
+fn navigating_leaves_search() {
+    let mut fixture = Fixture::new("search-navigate");
+    let child = fixture.root.join("child");
+    fixture.search_for("note");
+    fixture.navigate(child);
+    assert!(!fixture.searching());
+    assert_eq!(fixture.search_text(), "");
+}
+
+#[test]
+fn revealing_a_result_selects_it_and_empties_the_field() {
+    let mut fixture = Fixture::new("search-reveal");
+    fs::write(fixture.root.join("child").join("needle.txt"), "x").expect("file");
+    fixture.search_for("needle");
+    fixture.update(|window, cx| {
+        window.search().view.update(cx, |view, cx| {
+            view.set_scope(SearchScope::Subtree, cx);
+        });
+    });
+    fixture.until("a hit", |fixture| {
+        fixture.read(|window, cx| {
+            let view = window.search().view.read(cx);
+            !view.search().read(cx).hits().is_empty()
+        })
+    });
+    fixture.update(|window, cx| {
+        let view = window.search().view.clone();
+        view.update(cx, |view, cx| {
+            let id = gpui::SharedString::from(view.search().read(cx).hits()[0].id().to_string());
+            view.reveal(&id.into(), cx);
+        });
+    });
+    fixture.until("the selection", |fixture| {
+        fixture.selection() == ["needle.txt"]
+    });
+    assert!(!fixture.searching());
+    assert_eq!(fixture.search_text(), "");
+    assert_eq!(fixture.location(), Some(fixture.root.join("child")));
+}
+
+#[test]
+fn the_window_title_follows_the_folder() {
+    let mut fixture = Fixture::new("title");
+    let child = fixture.root.join("child");
+    fixture.navigate(child);
+    let id = fixture.read(|window, _| window.id());
+    let record = fixture
+        .cx
+        .update(|cx| silvestris::window_controller::record(id, cx))
+        .expect("a record");
+    assert_eq!(record.title.as_ref(), "child");
+    assert!(record.content.is_some(), "restoration content is stored");
+}
+
+#[test]
+fn duplicating_selects_the_new_item() {
+    let mut fixture = Fixture::new("duplicate");
+    fixture.click("segment-view-list");
+    let note = fixture.root.join("note.txt");
+    fixture.select(note);
+    fixture.dispatch(silvestris::file_browser::commands::DUPLICATE);
+    fixture.until("the copy to be selected", |fixture| {
+        let selected = fixture.selection();
+        selected.len() == 1 && selected[0] != "note.txt"
+    });
+    assert_eq!(fixture.status(), None);
+}
+
+#[test]
+fn sidebar_drops_add_reorder_and_transfer() {
+    let mut fixture = Fixture::new("sidebar-drops");
+    let root = fixture.root.clone();
+    let first = root.join("child");
+    let second = root.join("second");
+    fs::create_dir(&second).expect("folder");
+    let home = fixture.app.provider.home().expect("a home folder");
+    fixture.until("sidebar places", |fixture| {
+        fixture.read(|window, cx| window.has_places(cx))
+    });
+
+    // A folder dropped in the Places section becomes a favorite.
+    let drag = items(&fixture, &[&first]);
+    fixture.drop_on_sidebar(drag, SourceDrop::After(home.to_string()));
+    let target = SourceDrop::After(fixture.id_of(&first).to_string());
+    let drag = items(&fixture, &[&second]);
+    fixture.drop_on_sidebar(drag, target);
+    assert_eq!(fixture.favorites(), [first.clone(), second.clone()]);
+
+    // Reordering touches only the favorites.
+    let row = SourceDragItem::Row(SourceListDrag {
+        id: fixture.id_of(&second).to_string(),
+    });
+    let target = SourceDrop::Before(fixture.id_of(&first).to_string());
+    fixture.drop_on_sidebar(row, target);
+    assert_eq!(fixture.favorites(), [second.clone(), first.clone()]);
+
+    // A folder onto itself is refused, visibly.
+    let drag = items(&fixture, &[&first]);
+    let target = SourceDrop::After(fixture.id_of(&first).to_string());
+    fixture.drop_on_sidebar(drag, target);
+    assert!(fixture
+        .status()
+        .is_some_and(|status| status.contains("itself")));
+
+    // A file dropped on a favorite is copied there.
+    let note = root.join("note.txt");
+    let drag = items(&fixture, &[&note]);
+    let target = SourceDrop::After(fixture.id_of(&first).to_string());
+    fixture.drop_on_sidebar(drag, target);
+    fixture.until("the copy", |_| first.join("note.txt").exists());
+}
+
+#[test]
+fn get_info_follows_selection_reopens_and_closes_with_its_window() {
+    let mut fixture = Fixture::new("info");
+    fixture.click("segment-view-list");
+    let note = fixture.root.join("note.txt");
+    let child = fixture.root.join("child");
+    fixture.select(note);
+    fixture.dispatch(crate::commands::INFO);
+    let panel = fixture
+        .read(|window, cx| window.info_window(cx))
+        .expect("a panel");
+    let title = |fixture: &mut Fixture, id| {
+        fixture
+            .cx
+            .update(|cx| silvestris::window_controller::record(id, cx))
+            .map(|record| record.title.to_string())
+    };
+    assert_eq!(title(&mut fixture, panel).as_deref(), Some("note.txt Info"));
+
+    fixture.select(child);
+    assert_eq!(title(&mut fixture, panel).as_deref(), Some("child Info"));
+
+    fixture
+        .cx
+        .update(|cx| silvestris::window_controller::close(panel, cx));
+    fixture.draw();
+    fixture.dispatch(crate::commands::INFO);
+    let reopened = fixture
+        .read(|window, cx| window.info_window(cx))
+        .expect("a second panel");
+    assert_ne!(reopened, panel);
+
+    let id = fixture.read(|window, _| window.id());
+    fixture
+        .cx
+        .update(|cx| silvestris::window_controller::close(id, cx));
+    fixture.visual().run_until_parked();
+    assert!(fixture.cx.windows().is_empty());
+}
+
+#[test]
+fn an_invalid_go_to_folder_path_keeps_the_sheet() {
+    let mut fixture = Fixture::new("goto-invalid");
+    let root = fixture.root.clone();
+    fixture.dispatch(silvestris::file_browser::commands::GO_TO_LOCATION);
+    let typed = root.join("missing").display().to_string();
+    fixture.type_over(&typed);
+    fixture.keys("enter");
+    assert!(fixture.visual().debug_bounds("silvestris-sheet").is_some());
+    assert_eq!(fixture.location(), Some(root));
 }

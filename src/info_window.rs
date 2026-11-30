@@ -5,8 +5,11 @@
 
 use std::rc::Rc;
 
+use gpui::px;
+use gpui::size;
 use gpui::App;
 use gpui::AppContext;
+use gpui::Bounds;
 use gpui::Context;
 use gpui::Entity;
 use gpui::IntoElement;
@@ -16,126 +19,115 @@ use gpui::Window;
 use silvestris::chrome::WindowFrame;
 use silvestris::file_browser::info::view::FileInfoView;
 use silvestris::file_browser::info::StandardTypes;
-use silvestris::file_browser::FileBrowserView;
-use silvestris::file_browser::FileProvider;
 use silvestris::file_browser::FileTarget;
 use silvestris::window_controller;
+use silvestris::window_controller::AppWindowId;
+use silvestris::window_controller::WindowRequest;
 use silvestris::window_role::WindowRole;
 
 use crate::app::KeeperApp;
 
-/// One Get Info panel, associated with a Keeper window.
+/// The Get Info panel of one Keeper window.
 pub struct InfoPanel {
-    app: Rc<KeeperApp>,
-    view: Entity<FileBrowserView>,
+    owner: AppWindowId,
     info_view: Entity<FileInfoView>,
-    panel_window: Option<window_controller::AppWindowId>,
-    last_targets: Vec<FileTarget>,
+    /// The panel last opened; it may since have been closed.
+    panel: Option<AppWindowId>,
+    /// What the panel describes. Kept while the selection is empty.
+    targets: Vec<FileTarget>,
 }
 
 impl InfoPanel {
-    /// Create the panel (not yet opened) for a browser's view.
-    pub fn new(app: &Rc<KeeperApp>, view: Entity<FileBrowserView>, cx: &mut App) -> Self {
+    /// Create the panel, not yet open, for the window `owner`.
+    pub fn new(app: &Rc<KeeperApp>, owner: AppWindowId, cx: &mut App) -> Self {
         let info_view =
             cx.new(|cx| FileInfoView::new(app.provider.clone(), Rc::new(StandardTypes), cx));
         Self {
-            app: app.clone(),
-            view,
+            owner,
             info_view,
-            panel_window: None,
-            last_targets: Vec::new(),
+            panel: None,
+            targets: Vec::new(),
         }
     }
 
-    /// Open or activate the panel. If it already exists, bring it forward;
-    /// otherwise create a new `WindowRole::Panel` window.
-    pub fn open_or_activate(&mut self, cx: &mut App) {
-        if let Some(id) = self.panel_window {
-            let _ = window_controller::activate(id, cx);
-            return;
-        }
-        let targets = self.current_targets(cx);
+    /// The open panel's window, if it is still open.
+    pub fn open_window(&self, cx: &App) -> Option<AppWindowId> {
+        self.panel
+            .filter(|id| window_controller::record(*id, cx).is_some())
+    }
+
+    /// Show `targets`, opening the panel or bringing it forward. Does nothing
+    /// for an empty selection.
+    pub fn show(&mut self, targets: Vec<FileTarget>, cx: &mut App) -> Result<(), String> {
         if targets.is_empty() {
-            return;
+            return Ok(());
         }
-        self.update_info_view(&targets, cx);
-        let title = self.panel_title(&targets);
-        let request = window_controller::WindowRequest::new(
+        self.follow(targets, cx);
+        if let Some(id) = self.open_window(cx) {
+            window_controller::activate(id, cx);
+            return Ok(());
+        }
+        let request = WindowRequest::new(
             WindowRole::Panel,
-            title,
-            gpui::Bounds::centered(None, gpui::size(gpui::px(320.), gpui::px(400.)), cx),
-        );
-        let app = self.app.clone();
+            panel_title(&self.targets),
+            Bounds::centered(None, size(px(320.), px(400.)), cx),
+        )
+        .parent(self.owner);
         let info_view = self.info_view.clone();
         let opened = window_controller::open(request, cx, move |id, _window, cx| {
-            let _ = app;
-            cx.new(|cx| PanelWindow { info_view })
+            cx.new(|_| PanelWindow { id, info_view })
         });
-        if let Ok((id, _)) = opened {
-            self.panel_window = Some(id);
+        match opened {
+            Ok((id, _)) => {
+                self.panel = Some(id);
+                Ok(())
+            }
+            Err(error) => Err(format!("{error:#}")),
         }
     }
 
-    /// Update the info view's targets from the current selection.
-    pub fn update_from_selection(&mut self, cx: &mut App) {
-        let targets = self.current_targets(cx);
-        if targets.is_empty() {
+    /// Take in a new selection. An empty one keeps the last targets.
+    pub fn follow(&mut self, targets: Vec<FileTarget>, cx: &mut App) {
+        if targets.is_empty() || same_targets(&targets, &self.targets) {
             return;
         }
-        if Self::targets_same(&targets, &self.last_targets) {
-            return;
+        self.targets = targets.clone();
+        if let Some(id) = self.open_window(cx) {
+            window_controller::set_title(id, panel_title(&targets), cx);
         }
-        self.last_targets = targets.clone();
-        self.update_info_view(&targets, cx);
-        // If the panel is open, refresh its title.
-        if let Some(id) = self.panel_window {
-            let title = self.panel_title(&targets);
-            window_controller::set_title(id, title, cx);
-        }
-    }
-
-    /// Current selection targets from the browser view.
-    fn current_targets(&self, cx: &mut App) -> Vec<FileTarget> {
-        let view = self.view.read(cx);
-        view.targets(cx)
-    }
-
-    /// Compare two target lists by path identity. `FileTarget` does not
-    /// implement `PartialEq`, so compare the resolved locations directly.
-    fn targets_same(a: &[FileTarget], b: &[FileTarget]) -> bool {
-        if a.len() != b.len() {
-            return false;
-        }
-        a.iter()
-            .zip(b.iter())
-            .all(|(x, y)| x.entry.location == y.entry.location)
-    }
-
-    /// Update the info view's targets.
-    fn update_info_view(&mut self, targets: &[FileTarget], cx: &mut App) {
-        let _ = cx.update_entity(&self.info_view, |info, cx| {
-            info.set_targets(targets.to_vec(), cx);
-        });
-    }
-
-    /// Panel title: "<name> Info" for one item, "Multiple Items Info" for many.
-    fn panel_title(&self, targets: &[FileTarget]) -> SharedString {
-        match targets.len() {
-            1 => format!("{} Info", targets[0].entry.name).into(),
-            _ => "Multiple Items Info".into(),
-        }
+        self.info_view
+            .update(cx, |info, cx| info.set_targets(targets, cx));
     }
 }
 
-/// The panel window's render content.
+/// Whether two selections name the same entries. `FileTarget` has no
+/// `PartialEq`.
+fn same_targets(a: &[FileTarget], b: &[FileTarget]) -> bool {
+    a.len() == b.len()
+        && a.iter()
+            .zip(b)
+            .all(|(x, y)| x.entry.location == y.entry.location)
+}
+
+/// "<name> Info" for one item, "Multiple Items Info" for several.
+fn panel_title(targets: &[FileTarget]) -> SharedString {
+    match targets {
+        [only] => format!("{} Info", only.entry.name).into(),
+        _ => "Multiple Items Info".into(),
+    }
+}
+
+/// The panel window's content. The controller's record owns the title.
 struct PanelWindow {
+    id: AppWindowId,
     info_view: Entity<FileInfoView>,
 }
 
 impl Render for PanelWindow {
-    fn render(&mut self, window: &mut Window, cx: &mut Context<Self>) -> impl IntoElement {
-        let _ = window;
-        WindowFrame::new("Info")
+    fn render(&mut self, _: &mut Window, cx: &mut Context<Self>) -> impl IntoElement {
+        let title = window_controller::record(self.id, cx)
+            .map_or_else(|| "Info".into(), |record| record.title);
+        WindowFrame::new(title)
             .role(WindowRole::Panel)
             .child(self.info_view.clone())
     }

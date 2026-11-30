@@ -14,7 +14,6 @@ use gpui::Window;
 use silvestris::file_browser::FileProvider;
 use silvestris::file_browser::FileSearchView;
 use silvestris::file_browser::FileSearchViewEvent;
-use silvestris::file_browser::SearchHit;
 use silvestris_controls::path_control::LocationId;
 use silvestris_controls::text_field::TextField;
 
@@ -73,9 +72,21 @@ impl KeeperSearch {
         self.searching = true;
     }
 
-    /// Stop searching and restore the browser view.
-    pub fn stop_search(&mut self) {
+    /// Cancel any running search, clear its results and show the browser.
+    pub fn stop_search(&mut self, cx: &mut App) {
+        let search = self.view.read(cx).search().clone();
+        search.update(cx, |search, cx| search.cancel(cx));
         self.searching = false;
+    }
+
+    /// Leave search mode: empty the field and stop the search.
+    pub fn leave(&mut self, cx: &mut App) {
+        self.field.update(cx, |field, cx| {
+            if !field.text().is_empty() {
+                field.set_text("", cx);
+            }
+        });
+        self.stop_search(cx);
     }
 
     /// The search field entity for the toolbar.
@@ -90,31 +101,36 @@ impl KeeperSearch {
         self.view.clone()
     }
 
-    /// Route `FileSearchViewEvent`s. `Reveal` navigates the normal browser
-    /// to the hit's parent and selects the hit; `Missing` reports that the
-    /// item is gone. A fallback arm covers `#[non_exhaustive]` events.
-    pub fn route_event(&mut self, event: &FileSearchViewEvent, cx: &mut App) {
+    /// Act on a chosen result. `Reveal` leaves search, shows the hit's folder
+    /// and selects the hit. Returns a message when the hit cannot be shown.
+    pub fn route_event(
+        &mut self,
+        event: &FileSearchViewEvent,
+        cx: &mut App,
+    ) -> Option<&'static str> {
+        const GONE: &str = "That item is no longer available.";
         match event {
             FileSearchViewEvent::Reveal(hit) => {
+                self.leave(cx);
                 let Some(parent) = self.app.provider.location_for(&hit.parent) else {
-                    return;
+                    return Some(GONE);
                 };
-                let model = self.browser_model.clone();
-                model.update(cx, |model, cx| {
+                self.browser_model.update(cx, |model, cx| {
                     model.navigate(LocationId::from(parent), cx);
                 });
-                // After the listing arrives, select the revealed item.
-                let view = self.browser_view.clone();
-                view.update(cx, |view, cx| {
+                // The view selects the path once the listing arrives.
+                self.browser_view.update(cx, |view, cx| {
                     view.restore_position(Some(hit.path.clone()), None, cx);
                 });
-                self.searching = false;
+                None
             }
             FileSearchViewEvent::Missing(hit) => {
                 eprintln!("keeper: search result is gone: {}", hit.path.display());
-                self.searching = false;
+                self.leave(cx);
+                Some(GONE)
             }
-            _ => {}
+            // A new event is ignored until it is given a meaning here.
+            _ => None,
         }
     }
 

@@ -1,7 +1,6 @@
 //! The Keeper window: unified toolbar, source-list sidebar, browser body and
 //! bottom status bar.
 
-use std::cell::RefCell;
 use std::fmt;
 use std::path::Path;
 use std::path::PathBuf;
@@ -33,13 +32,14 @@ use silvestris::core::command::CommandId;
 use silvestris::core::command::MenuEntry;
 use silvestris::core::command::MenuModel;
 use silvestris::core::layout::ShellGeometry;
-use silvestris::core::layout::SidebarPreference;
 use silvestris::file_browser::chrome;
 use silvestris::file_browser::commands;
 use silvestris::file_browser::BrowserDescriptor;
+use silvestris::file_browser::FileBrowserEvent;
 use silvestris::file_browser::FileBrowserViewEvent;
 use silvestris::file_browser::FileProvider;
 use silvestris::file_browser::FileViewMode;
+use silvestris::file_browser::RestoredLocation;
 use silvestris::menu::PopupMenu;
 use silvestris::sidebar::Sidebar;
 use silvestris::toolbar::Toolbar;
@@ -50,6 +50,7 @@ use silvestris::window_controller::ContentDescriptor;
 use silvestris::window_controller::WindowRequest;
 use silvestris::window_role::WindowRole;
 use silvestris_controls::path_control::LocationId;
+use silvestris_views::source_list::SourceListEvent;
 
 use crate::app::KeeperApp;
 use crate::browser::KeeperBrowser;
@@ -58,6 +59,8 @@ use crate::menus;
 use crate::preferences;
 use crate::search::KeeperSearch;
 use crate::sidebar::KeeperSidebar;
+use crate::sidebar::SidebarAction;
+use crate::status::Reporter;
 use crate::toolbar;
 
 /// Sidebar geometry estimated by the application. These are Keeper's visual
@@ -180,12 +183,52 @@ pub fn open_default(app: &Rc<KeeperApp>, cx: &mut App) {
                     chosen.path
                 );
             }
-            if let Err(error) = open(&app, &chosen.path, cx) {
-                eprintln!("keeper: {error}");
+            match open(&app, &chosen.path, cx) {
+                Ok(id) => {
+                    if chosen.unavailable_preference.is_some() {
+                        show_status(id, "The default folder is unavailable.", cx);
+                    }
+                }
+                Err(error) => eprintln!("keeper: {error}"),
             }
         });
     })
     .detach();
+}
+
+/// Show `message` in the status area of the Keeper window `id`.
+fn show_status(id: AppWindowId, message: &'static str, cx: &mut App) {
+    let window = window_controller::record(id, cx)
+        .and_then(|record| record.handle.downcast::<KeeperWindow>());
+    if let Some(window) = window {
+        // Failure means the window already closed.
+        let _ = window.update(cx, |window, _, cx| window.set_status(message.into(), cx));
+    }
+}
+
+/// The folder a restored window should show instead of its saved one, and
+/// what to say about it. `None` when the saved folder is readable. Reads the
+/// filesystem, so run it off the UI thread.
+fn restoration_fallback(
+    descriptor: &BrowserDescriptor,
+    preferred: Option<PathBuf>,
+    home: Option<PathBuf>,
+    is_directory: impl Fn(&Path) -> bool,
+) -> Option<(PathBuf, &'static str)> {
+    match descriptor.location(&is_directory) {
+        RestoredLocation::Exact(_) => None,
+        RestoredLocation::Ancestor(parent) => Some((
+            parent,
+            "The saved folder is unavailable. Showing a folder that contains it.",
+        )),
+        // `Missing`, and any outcome added later.
+        _ => choose_default_location(preferred, home, None, is_directory).map(|chosen| {
+            (
+                chosen.path,
+                "The saved folder is unavailable. Showing the default folder.",
+            )
+        }),
+    }
 }
 
 /// The commands of a browser context menu. The registry decides which are
@@ -223,18 +266,19 @@ pub struct KeeperWindow {
     browser: KeeperBrowser,
     sidebar: KeeperSidebar,
     search: KeeperSearch,
-    info_panel: Rc<RefCell<InfoPanel>>,
-    /// Last location synced to the sidebar, to avoid redundant updates.
-    last_synced_location: Option<SharedString>,
-    /// Last view mode captured for restoration, to avoid redundant captures.
-    last_captured_view_mode: Option<FileViewMode>,
+    info_panel: InfoPanel,
+    reporter: Reporter,
+    /// The folder label, shared by the frame, native window and Window menu.
+    title: SharedString,
+    /// A recoverable failure, shown in place of the item count.
+    status_message: Option<SharedString>,
+    /// The restoration content last handed to the window controller.
+    recorded_content: Option<serde_json::Value>,
     /// Pending context-menu entries and position, set by the `ContextMenu`
     /// event and opened on the next render.
     pending_menu: Option<(Vec<MenuEntry>, gpui::Point<gpui::Pixels>)>,
     /// Open context menu, kept alive while displayed.
     context_menu: Option<Entity<PopupMenu>>,
-    /// Last captured sidebar width, to avoid redundant captures.
-    last_captured_sidebar_width: Option<f32>,
     /// Event reactions that live exactly as long as the window.
     _subscriptions: Vec<Subscription>,
 }
@@ -280,7 +324,8 @@ impl KeeperWindow {
         location: LocationId,
         initial: InitialState,
     ) -> Self {
-        let mut browser = KeeperBrowser::new(app, window, cx, location);
+        let reporter = Reporter::new(cx.weak_entity());
+        let mut browser = KeeperBrowser::new(app, &reporter, window, cx, location);
         let restored_sidebar_width = match &initial {
             InitialState::New => {
                 let preferences = app.preferences.read(cx).value();
@@ -296,38 +341,53 @@ impl KeeperWindow {
             }
             InitialState::Restored(descriptor) => {
                 browser.apply_descriptor(descriptor, cx);
+                Self::check_restored_location(app, &reporter, &browser, descriptor, cx);
                 descriptor.sidebar_width
             }
         };
         let sidebar = KeeperSidebar::new(app, restored_sidebar_width, cx);
         let search = KeeperSearch::new(app, &browser, window, cx)
             .expect("the standard filesystem provider supports search");
-        let info_panel = Rc::new(RefCell::new(InfoPanel::new(app, browser.view(), cx)));
+        let info_panel = InfoPanel::new(app, id, cx);
         let registry = browser.registry.clone();
 
         menus::install(&registry, app, cx);
-        Self::register_get_info(&registry, &browser, &info_panel, cx);
+        Self::register_get_info(&registry, cx);
         Self::register_view_commands(&registry, app, cx);
         menus::bind_shortcuts(&registry, cx);
-        Self::load_places(app, cx);
+        Self::load_places(app, &reporter, cx);
         let content_focus = browser.view.read(cx).content_focus_handle(cx);
         window.focus(&content_focus, cx);
 
         let subscriptions = vec![
-            cx.subscribe_in(&sidebar.source_list, window, |this, _, event, _, cx| {
-                this.sidebar.route_event(event, &this.browser.model, cx);
-            }),
+            cx.subscribe_in(
+                &sidebar.source_list,
+                window,
+                |this, _, event, window, cx| {
+                    this.sidebar_event(event, window, cx);
+                },
+            ),
             cx.subscribe_in(&search.field(), window, |this, field, event, _, cx| {
                 this.search_field_event(field, event, cx);
             }),
             cx.subscribe_in(&search.view, window, |this, _, event, _, cx| {
-                this.search.route_event(event, cx);
+                if let Some(message) = this.search.route_event(event, cx) {
+                    this.status_message = Some(message.into());
+                }
+                cx.notify();
             }),
             cx.subscribe_in(&browser.view, window, |this, _, event, _, cx| {
                 this.browser_view_event(event, cx);
             }),
-            // Render captures the descriptor, so a view change only redraws.
+            cx.subscribe_in(&browser.model, window, |this, _, event, _, cx| {
+                this.model_event(event, cx);
+            }),
+            cx.observe(&browser.model, |this, _, cx| {
+                this.record_content_descriptor(cx);
+                cx.notify();
+            }),
             cx.observe(&browser.view, |this, _, cx| {
+                this.record_content_descriptor(cx);
                 this.publish_view_commands(cx);
                 cx.notify();
             }),
@@ -349,23 +409,164 @@ impl KeeperWindow {
             }),
         ];
 
-        let this = Self {
+        let title = app.provider.label(browser.model.read(cx).location(), cx);
+        let mut this = Self {
             id,
             app: app.clone(),
             browser,
             sidebar,
             search,
             info_panel,
-            last_synced_location: None,
-            last_captured_view_mode: None,
+            reporter,
+            title,
+            status_message: None,
+            recorded_content: None,
             pending_menu: None,
             context_menu: None,
-            last_captured_sidebar_width: None,
             _subscriptions: subscriptions,
         };
-        this.record_content_descriptor(cx);
+        let location = this.browser.model.read(cx).location().clone();
+        this.sidebar.sync_selection(&location, cx);
         this.publish_view_commands(cx);
+        // The controller registers the window once its root view exists.
+        cx.defer_in(window, |this, _, cx| {
+            window_controller::set_title(this.id, this.title.clone(), cx);
+            this.record_content_descriptor(cx);
+        });
         this
+    }
+
+    /// Check a restored folder off the UI thread, and fall back if the user
+    /// has not already navigated elsewhere.
+    fn check_restored_location(
+        app: &Rc<KeeperApp>,
+        reporter: &Reporter,
+        browser: &KeeperBrowser,
+        descriptor: &BrowserDescriptor,
+        cx: &mut Context<Self>,
+    ) {
+        let preferred = app.preferences.read(cx).value().default_location.clone();
+        let home = app
+            .provider
+            .home()
+            .and_then(|location| app.provider.resolve(&location));
+        let descriptor = descriptor.clone();
+        let check = cx
+            .background_executor()
+            .spawn(async move { restoration_fallback(&descriptor, preferred, home, Path::is_dir) });
+        let model = browser.model.clone();
+        let saved = model.read(cx).location().clone();
+        let provider = app.provider.clone();
+        let reporter = reporter.clone();
+        cx.spawn(async move |_, cx| {
+            let Some((path, message)) = check.await else {
+                return;
+            };
+            cx.update(|cx| {
+                if model.read(cx).location() != &saved {
+                    return;
+                }
+                if let Some(location) = provider.location_for(&path) {
+                    model.update(cx, |model, cx| model.navigate(location, cx));
+                    reporter.status(message, cx);
+                }
+            });
+        })
+        .detach();
+    }
+
+    /// Show a recoverable failure until the next successful action.
+    pub fn set_status(&mut self, message: SharedString, cx: &mut Context<Self>) {
+        self.status_message = Some(message);
+        cx.notify();
+    }
+
+    pub fn clear_status(&mut self, cx: &mut Context<Self>) {
+        if self.status_message.take().is_some() {
+            cx.notify();
+        }
+    }
+
+    /// The recoverable failure on show, if any.
+    #[cfg(test)]
+    pub fn status_message(&self) -> Option<&SharedString> {
+        self.status_message.as_ref()
+    }
+
+    fn model_event(&mut self, event: &FileBrowserEvent, cx: &mut Context<Self>) {
+        match event {
+            FileBrowserEvent::LocationChanged { location } => {
+                self.search.leave(cx);
+                self.status_message = None;
+                self.sidebar.sync_selection(location, cx);
+                self.title = self.app.provider.label(location, cx);
+                window_controller::set_title(self.id, self.title.clone(), cx);
+                cx.notify();
+            }
+            FileBrowserEvent::Failed { error, .. } => {
+                eprintln!("keeper: could not list the folder: {error}");
+                self.set_status(error.to_string().into(), cx);
+            }
+            // Redrawing on other model changes is the observer's job.
+            _ => {}
+        }
+    }
+
+    fn sidebar_event(
+        &mut self,
+        event: &SourceListEvent,
+        window: &mut Window,
+        cx: &mut Context<Self>,
+    ) {
+        match self.sidebar.route_event(event, &self.browser.model, cx) {
+            Some(SidebarAction::Navigated) => self.search.leave(cx),
+            Some(SidebarAction::Added) => self.status_message = None,
+            Some(SidebarAction::Submit(request)) => {
+                self.reporter
+                    .submit(&self.app, request, window.window_handle(), cx);
+            }
+            Some(SidebarAction::Refused(reason)) => self.status_message = Some(reason.into()),
+            None => {}
+        }
+        cx.notify();
+    }
+
+    fn get_info(&mut self, cx: &mut Context<Self>) {
+        let targets = self.browser.view.read(cx).targets(cx);
+        if let Err(error) = self.info_panel.show(targets, cx) {
+            eprintln!("keeper: could not open Get Info: {error}");
+            self.set_status("The Info window could not be opened.".into(), cx);
+        }
+    }
+
+    /// The open Get Info panel.
+    #[cfg(test)]
+    pub fn info_window(&self, cx: &App) -> Option<AppWindowId> {
+        self.info_panel.open_window(cx)
+    }
+
+    /// This window's controller id.
+    #[cfg(test)]
+    pub fn id(&self) -> AppWindowId {
+        self.id
+    }
+
+    /// The toolbar search field.
+    #[cfg(test)]
+    pub fn search(&self) -> &KeeperSearch {
+        &self.search
+    }
+
+    /// Whether the provider places have arrived.
+    #[cfg(test)]
+    pub fn has_places(&self, cx: &App) -> bool {
+        self.sidebar.has_places(cx)
+    }
+
+    /// The sidebar.
+    #[cfg(test)]
+    pub fn sidebar_mut(&mut self) -> &mut KeeperSidebar {
+        &mut self.sidebar
     }
 
     /// This window's browser.
@@ -425,6 +626,7 @@ impl KeeperWindow {
         let mut preference = self.sidebar.preference();
         preference.expanded = !preference.expanded;
         self.sidebar.set_preference(preference, cx);
+        self.record_content_descriptor(cx);
         self.publish_view_commands(cx);
         cx.notify();
     }
@@ -466,25 +668,20 @@ impl KeeperWindow {
         });
     }
 
-    fn register_get_info(
-        registry: &Entity<CommandRegistry>,
-        browser: &KeeperBrowser,
-        info_panel: &Rc<RefCell<InfoPanel>>,
-        cx: &mut App,
-    ) {
-        let info_panel = info_panel.clone();
-        let view = browser.view();
+    fn register_get_info(registry: &Entity<CommandRegistry>, cx: &mut Context<Self>) {
+        let this = cx.weak_entity();
         registry
             .update(cx, |registry, cx| {
                 registry.register(
                     CommandDescriptor::action(crate::commands::INFO, "Get Info")
                         .shortcut("secondary-i"),
                     move |_, _, cx| {
-                        if view.read(cx).targets(cx).is_empty() {
-                            return;
-                        }
-                        info_panel.borrow_mut().update_from_selection(cx);
-                        info_panel.borrow_mut().open_or_activate(cx);
+                        // Deferred: a menu click runs while the window is updating.
+                        let this = this.clone();
+                        cx.defer(move |cx| {
+                            // Failure means the window is closing.
+                            let _ = this.update(cx, |this, cx| this.get_info(cx));
+                        });
                     },
                     cx,
                 )
@@ -493,8 +690,9 @@ impl KeeperWindow {
     }
 
     /// Load provider places and install them on the sidebar.
-    fn load_places(app: &Rc<KeeperApp>, cx: &mut Context<Self>) {
+    fn load_places(app: &Rc<KeeperApp>, reporter: &Reporter, cx: &mut Context<Self>) {
         let places = app.provider.places(cx);
+        let reporter = reporter.clone();
         cx.spawn(async move |this, cx| match places.await {
             Ok(places) => {
                 // Failure means the window closed before the places arrived.
@@ -506,6 +704,7 @@ impl KeeperWindow {
             }
             Err(error) => {
                 eprintln!("keeper: could not load sidebar places: {error}");
+                cx.update(|cx| reporter.status("The sidebar places could not be loaded.", cx));
             }
         })
         .detach();
@@ -521,8 +720,9 @@ impl KeeperWindow {
             TextFieldEvent::Changed => {
                 let text = field.read(cx).text().to_string();
                 if text.is_empty() {
-                    self.search.stop_search();
+                    self.search.stop_search(cx);
                 } else {
+                    self.status_message = None;
                     self.search.start_search(&text, cx);
                 }
                 cx.notify();
@@ -531,61 +731,57 @@ impl KeeperWindow {
         }
     }
 
-    /// Remember a context-menu request for the next render.
+    /// Follow the selection in Get Info, and remember a context-menu request
+    /// for the next render.
     fn browser_view_event(&mut self, event: &FileBrowserViewEvent, cx: &mut Context<Self>) {
-        let FileBrowserViewEvent::ContextMenu { target, position } = event else {
-            return;
-        };
-        let several = self.browser.view.read(cx).targets(cx).len() > 1;
-        let entries = context_menu_entries(target.is_some(), several);
-        self.pending_menu = Some((entries, *position));
-        cx.notify();
+        match event {
+            FileBrowserViewEvent::SelectionChanged => {
+                if self.info_panel.open_window(cx).is_some() {
+                    let targets = self.browser.view.read(cx).targets(cx);
+                    self.info_panel.follow(targets, cx);
+                }
+                self.record_content_descriptor(cx);
+                cx.notify();
+            }
+            FileBrowserViewEvent::ContextMenu { target, position } => {
+                let several = self.browser.view.read(cx).targets(cx).len() > 1;
+                let entries = context_menu_entries(target.is_some(), several);
+                self.pending_menu = Some((entries, *position));
+                cx.notify();
+            }
+            // `KeeperBrowser` handles the rest.
+            _ => {}
+        }
     }
 
-    /// Capture the browser's current descriptor, enrich it with host-owned
-    /// state (sidebar width), and store it as this window's
-    /// content descriptor for restoration.
-    fn record_content_descriptor(&self, cx: &mut gpui::App) {
-        let mut descriptor = match self.browser.capture_descriptor(cx) {
-            Some(d) => d,
-            None => return,
+    /// Store the browser's state and sidebar width as this window's
+    /// restoration content, when they have changed.
+    fn record_content_descriptor(&mut self, cx: &mut App) {
+        let Some(mut descriptor) = self.browser.capture_descriptor(cx) else {
+            return;
         };
         descriptor.sidebar_width = Some(self.sidebar.preference().width);
-        let content = ContentDescriptor::new(
-            crate::restoration::KIND,
-            serde_json::to_value(&descriptor).unwrap_or(serde_json::Value::Null),
-        );
+        let value = match serde_json::to_value(&descriptor) {
+            Ok(value) => value,
+            Err(error) => {
+                eprintln!("keeper: could not describe the window: {error}");
+                return;
+            }
+        };
+        if self.recorded_content.as_ref() == Some(&value)
+            || window_controller::record(self.id, cx).is_none()
+        {
+            return;
+        }
+        self.recorded_content = Some(value.clone());
+        let content = ContentDescriptor::new(crate::restoration::KIND, value);
         window_controller::set_content(self.id, Some(content), cx);
     }
 }
 
 impl Render for KeeperWindow {
     fn render(&mut self, window: &mut Window, cx: &mut Context<Self>) -> impl IntoElement {
-        let model = self.browser.model.read(cx);
-        let title = self.app.provider.label(model.location(), cx);
-        let view_mode = model.view();
-        let items = model.controller().read(cx).visible_items().len();
-        let location = model.location().clone();
-        let _ = model;
-
-        // Keep the sidebar selection in sync with the browser location.
-        if self.last_synced_location.as_deref() != Some(&location) {
-            self.last_synced_location = Some(location.clone());
-            self.sidebar.sync_selection(&location, cx);
-        }
-
-        // Capture the descriptor when location, view mode, or sidebar width
-        // changes, so restoration stays current.
-        let sidebar_pref = self.sidebar.preference();
-        let dirty = self.last_synced_location.as_deref() != Some(&location)
-            || self.last_captured_view_mode.as_ref() != Some(&view_mode)
-            || self.last_captured_sidebar_width != Some(sidebar_pref.width);
-        if dirty {
-            self.last_synced_location = Some(location.clone());
-            self.last_captured_view_mode = Some(view_mode);
-            self.last_captured_sidebar_width = Some(sidebar_pref.width);
-            self.record_content_descriptor(cx);
-        }
+        let view_mode = self.browser.model.read(cx).view();
 
         // Open a pending context menu, if any.
         if let Some((entries, position)) = self.pending_menu.take() {
@@ -599,15 +795,12 @@ impl Render for KeeperWindow {
             self.context_menu = Some(menu);
         }
 
-        let selected = self.browser.view.read(cx).targets(cx).len();
-        let status = chrome::status_text(items, selected, None);
-
         let toolbar = self.toolbar();
         let height = toolbar.height(cx);
 
         let sidebar = Sidebar::new(
             "keeper-sidebar",
-            sidebar_pref,
+            self.sidebar.preference(),
             self.sidebar.source_list.clone(),
             div(),
         )
@@ -618,6 +811,7 @@ impl Render for KeeperWindow {
                 // Failure means the window is closing.
                 let _ = this.update(cx, |this, cx| {
                     this.sidebar.set_preference(*preference, cx);
+                    this.record_content_descriptor(cx);
                     cx.notify();
                 });
             }
@@ -625,21 +819,7 @@ impl Render for KeeperWindow {
 
         let browser_column = self.browser_column(cx);
 
-        let mut bottom_children: Vec<gpui::AnyElement> = vec![
-            div().child(status).into_any_element(),
-            div().flex_1().into_any_element(),
-        ];
-        if view_mode == FileViewMode::Icons && !self.search.is_searching() {
-            bottom_children.push(
-                chrome::icon_size_slider("keeper-icon-size", &self.browser.view, cx)
-                    .into_any_element(),
-            );
-        }
-        let bottom = div()
-            .flex()
-            .items_center()
-            .px(px(8.))
-            .children(bottom_children);
+        let bottom = self.bottom_bar(view_mode, cx);
 
         let context_menu = self.context_menu.clone();
         let scope = CommandScope::new(
@@ -648,7 +828,7 @@ impl Render for KeeperWindow {
             self.browser.registry.clone(),
         )
         .child(
-            WindowFrame::new(title)
+            WindowFrame::new(self.title.clone())
                 .role(WindowRole::Document)
                 .toolbar(toolbar, height)
                 .bottom_bar(bottom)
@@ -669,6 +849,27 @@ impl Render for KeeperWindow {
 }
 
 impl KeeperWindow {
+    /// The status text, centered between two equal flexible sides, with the
+    /// icon size slider in the trailing one. Search results show their own
+    /// count, so only failures appear while searching.
+    fn bottom_bar(&self, view_mode: FileViewMode, cx: &mut Context<Self>) -> Div {
+        let searching = self.search.is_searching();
+        let status = self
+            .status_message
+            .clone()
+            .or_else(|| (!searching).then(|| self.browser.view.read(cx).status_text(cx)));
+        let slider = (!searching && view_mode == FileViewMode::Icons)
+            .then(|| chrome::icon_size_slider("keeper-icon-size", &self.browser.view, cx));
+        div()
+            .size_full()
+            .flex()
+            .items_center()
+            .px(px(8.))
+            .child(div().flex_1())
+            .child(div().min_w_0().truncate().children(status))
+            .child(div().flex_1().flex().justify_end().children(slider))
+    }
+
     /// Everything beside the sidebar: search results while searching,
     /// otherwise the browser, with the path bar below it when enabled.
     fn browser_column(&self, cx: &App) -> Div {
@@ -707,7 +908,9 @@ impl KeeperWindow {
 #[cfg(test)]
 mod tests {
     use super::choose_default_location;
+    use super::restoration_fallback;
     use super::DefaultLocation;
+    use silvestris::file_browser::BrowserDescriptor;
     use std::path::Path;
     use std::path::PathBuf;
 
@@ -737,6 +940,25 @@ mod tests {
     fn missing_configured_default_falls_back_to_home() {
         let chosen = choose(Some("gone"), &["home", "current"]);
         assert_eq!(chosen, location("home", Some("gone")));
+    }
+
+    fn fallback(existing: &[&str]) -> Option<PathBuf> {
+        let value = serde_json::json!({ "path": "root/parent/saved" });
+        let descriptor = BrowserDescriptor::from_json(value).expect("a descriptor");
+        restoration_fallback(&descriptor, None, Some(PathBuf::from("home")), |path| {
+            existing.iter().any(|known| Path::new(known) == path)
+        })
+        .map(|(path, _)| path)
+    }
+
+    #[test]
+    fn a_restored_window_falls_back_to_an_ancestor_then_the_default() {
+        assert_eq!(fallback(&["root/parent/saved"]), None);
+        assert_eq!(
+            fallback(&["root/parent", "home"]),
+            Some(PathBuf::from("root/parent"))
+        );
+        assert_eq!(fallback(&["home"]), Some(PathBuf::from("home")));
     }
 
     #[test]

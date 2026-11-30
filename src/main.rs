@@ -22,6 +22,7 @@ mod preferences;
 mod restoration;
 mod search;
 mod sidebar;
+mod status;
 mod toolbar;
 #[cfg(test)]
 mod window_tests;
@@ -95,7 +96,7 @@ fn main() {
         cx.activate(true);
         // Persist restoration state on quit.
         cx.on_app_quit(move |cx| {
-            restoration::persist_windows(&app, cx);
+            restoration::persist_windows(cx);
             async {}
         })
         .detach();
