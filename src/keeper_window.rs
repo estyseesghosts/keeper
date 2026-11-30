@@ -19,6 +19,7 @@ use gpui::SharedString;
 use gpui::Styled;
 use gpui::Window;
 use silvestris::chrome::WindowFrame;
+use silvestris::command::CommandScope;
 use silvestris::controls::text_field::TextField;
 use silvestris::controls::text_field::TextFieldEvent;
 use silvestris::core::command::CommandDescriptor;
@@ -35,10 +36,13 @@ use silvestris::file_browser::FileViewMode;
 use silvestris::icons::TemplateImage;
 use silvestris::menu::PopupMenu;
 use silvestris::sidebar::Sidebar;
+use silvestris::standard_menus::MenuBar;
 use silvestris::toolbar::Toolbar;
 use silvestris::toolbar::ToolbarDisplayMode;
 use silvestris::toolbar::ToolbarItem;
 use silvestris::toolbar::ToolbarSegment;
+use silvestris::window_controller;
+use silvestris::window_controller::ControllerEvent;
 use silvestris::window_role::WindowRole;
 use silvestris_controls::path_control::LocationId;
 use silvestris_views::source_list::SourceListEvent;
@@ -47,6 +51,7 @@ use crate::app::KeeperApp;
 use crate::browser::KeeperBrowser;
 use crate::commands::info as info_command;
 use crate::info_window::InfoPanel;
+use crate::menus;
 use crate::search::KeeperSearch;
 use crate::sidebar::KeeperSidebar;
 
@@ -82,6 +87,10 @@ pub struct KeeperWindow {
     pending_menu: Option<(Vec<MenuEntry>, gpui::Point<gpui::Pixels>)>,
     /// Open context menu, kept alive while displayed.
     context_menu: Option<Entity<PopupMenu>>,
+    /// The in-window menu bar, rebuilt when windows open or close.
+    menu_bar: Entity<MenuBar>,
+    /// The current menu models, refreshed when the window list changes.
+    menu_models: Vec<MenuModel>,
 }
 
 impl KeeperWindow {
@@ -97,6 +106,7 @@ impl KeeperWindow {
         let sidebar = KeeperSidebar::new(app, cx);
         let search = KeeperSearch::new(app, &browser, window, cx)?;
         let info_panel = Rc::new(RefCell::new(InfoPanel::new(app, browser.view(), cx)));
+        let registry = browser.registry.clone();
         let mut this = Self {
             app: app.clone(),
             browser,
@@ -107,7 +117,37 @@ impl KeeperWindow {
             last_synced_location: None,
             pending_menu: None,
             context_menu: None,
+            menu_bar: cx.new(|cx| MenuBar::new(Vec::new(), registry.clone(), window, cx)),
+            menu_models: Vec::new(),
         };
+        // Install Keeper-specific and Silvestris standard command handlers on
+        // this window's registry.
+        menus::install(&registry, app, cx);
+        // Build the Finder menu models and install them on the menu bar.
+        this.menu_models = menus::finder_models(&this.browser.registry, cx);
+        cx.update_entity(&this.menu_bar, |mb, cx| {
+            mb.set_models(this.menu_models.clone(), cx);
+        });
+        // Rebuild menu models (Window list, enabled state) whenever windows
+        // open, close or change activation.
+        let menu_bar = this.menu_bar.clone();
+        let registry = this.browser.registry.clone();
+        window_controller::subscribe(
+            move |event, cx| {
+                if matches!(
+                    event,
+                    ControllerEvent::Opened(_)
+                        | ControllerEvent::Activated(_)
+                        | ControllerEvent::Closed { .. }
+                ) {
+                    let models = menus::finder_models(&registry, cx);
+                    cx.update_entity(&menu_bar, |mb, cx| {
+                        mb.set_models(models, cx);
+                    });
+                }
+            },
+            cx,
+        );
         let app_clone = app.clone();
         let source_list = this.sidebar.source_list.clone();
         let model = this.browser.model.clone();
@@ -315,11 +355,22 @@ impl Render for KeeperWindow {
             .px(px(8.))
             .children(bottom_children);
 
-        WindowFrame::new(title)
-            .role(WindowRole::Document)
-            .toolbar(toolbar, height)
-            .bottom_bar(bottom)
-            .child(div().flex_1().min_h_0().flex().child(sidebar).child(body))
+        CommandScope::new("keeper-commands", "Keeper", self.browser.registry.clone())
+            .child(
+                div()
+                    .flex()
+                    .flex_col()
+                    .size_full()
+                    .child(self.menu_bar.clone())
+                    .child(
+                        WindowFrame::new(title)
+                            .role(WindowRole::Document)
+                            .toolbar(toolbar, height)
+                            .bottom_bar(bottom)
+                            .child(div().flex_1().min_h_0().flex().child(sidebar).child(body)),
+                    ),
+            )
+            .into_any_element()
     }
 }
 

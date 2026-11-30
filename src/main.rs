@@ -28,6 +28,7 @@ mod browser;
 mod commands;
 mod info_window;
 mod keeper_window;
+mod menus;
 mod operations;
 mod persistence;
 mod search;
@@ -35,7 +36,7 @@ mod sidebar;
 
 /// Where a brand-new Keeper window opens: the provider's home location, or
 /// the current directory as a fallback.
-fn default_location(app: &KeeperApp) -> PathBuf {
+pub(crate) fn default_location(app: &Rc<KeeperApp>) -> PathBuf {
     app.provider
         .home()
         .and_then(|location| app.provider.resolve(&location))
