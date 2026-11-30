@@ -103,7 +103,7 @@ impl Default for KeeperPreferences {
             },
             toolbars: SavedToolbars::new(),
             default_location: None,
-            default_view_mode: FileViewMode::List,
+            default_view_mode: FileViewMode::Icons,
             show_hidden: false,
             last_preferences_pane: None,
         }
@@ -136,7 +136,7 @@ mod tests {
         assert!(prefs.favorites.is_empty());
         assert!(prefs.sidebar.expanded);
         assert_eq!(prefs.sidebar.width, 150.0);
-        assert_eq!(prefs.default_view_mode, FileViewMode::List);
+        assert_eq!(prefs.default_view_mode, FileViewMode::Icons);
         assert!(!prefs.show_hidden);
         assert!(prefs.last_preferences_pane.is_none());
     }

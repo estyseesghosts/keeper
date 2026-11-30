@@ -253,3 +253,56 @@ fn right_click_shows_a_menu_whose_commands_run() {
     fixture.keys("down enter");
     fixture.wait_for(|root| fs::read_dir(root).expect("fixture folder").count() == 3);
 }
+
+#[test]
+fn a_new_window_takes_the_view_preference() {
+    let mut fixture = Fixture::new("defaults");
+    assert_eq!(fixture.view_mode(), FileViewMode::Icons);
+    let app = fixture.app.clone();
+    fixture.cx.update(|cx| {
+        app.preferences
+            .update(cx, |preferences, cx| {
+                preferences.set(
+                    "default_view_mode",
+                    |value| value.default_view_mode = FileViewMode::Columns,
+                    cx,
+                )
+            })
+            .expect("preference saves");
+    });
+    let root = fixture.root.clone();
+    fixture
+        .cx
+        .update(|cx| keeper_window::open(&app, &root, cx))
+        .expect("window opens");
+    fixture.window = fixture
+        .cx
+        .windows()
+        .into_iter()
+        .filter_map(|window| window.downcast::<KeeperWindow>())
+        .find(|window| *window != fixture.window)
+        .expect("a second window");
+    fixture.draw();
+    assert_eq!(fixture.view_mode(), FileViewMode::Columns);
+}
+
+#[test]
+fn customize_toolbar_opens_the_palette() {
+    let mut fixture = Fixture::new("customize");
+    fixture.dispatch(crate::commands::CUSTOMIZE_TOOLBAR);
+    assert_eq!(fixture.cx.windows().len(), 2);
+    let main: gpui::AnyWindowHandle = *fixture.window;
+    let preferences = fixture
+        .cx
+        .windows()
+        .into_iter()
+        .find(|window| *window != main)
+        .expect("a preferences window");
+    let mut cx = VisualTestContext::from_window(preferences, &fixture.cx);
+    cx.run_until_parked();
+    for _ in 0..3 {
+        cx.update(|window, cx| window.draw(cx).clear(cx));
+        cx.run_until_parked();
+    }
+    assert!(cx.debug_bounds("toolbar-palette").is_some());
+}
