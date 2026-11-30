@@ -22,6 +22,7 @@ use std::rc::Rc;
 use crate::app::FinderApp;
 
 mod app;
+mod browser;
 mod persistence;
 
 /// The first window is a placeholder: it proves the facade, the window
