@@ -1,6 +1,7 @@
 //! The Keeper window: unified toolbar, source-list sidebar, browser body and
 //! bottom status bar.
 
+use std::cell::RefCell;
 use std::rc::Rc;
 
 use gpui::div;
@@ -12,6 +13,7 @@ use gpui::Context;
 use gpui::Entity;
 use gpui::IntoElement;
 use gpui::ParentElement;
+use gpui::Point;
 use gpui::Render;
 use gpui::SharedString;
 use gpui::Styled;
@@ -19,14 +21,19 @@ use gpui::Window;
 use silvestris::chrome::WindowFrame;
 use silvestris::controls::text_field::TextField;
 use silvestris::controls::text_field::TextFieldEvent;
+use silvestris::core::command::CommandDescriptor;
+use silvestris::core::command::CommandId;
+use silvestris::core::command::MenuEntry;
 use silvestris::core::command::MenuModel;
 use silvestris::core::layout::ShellGeometry;
 use silvestris::core::layout::SidebarPreference;
 use silvestris::file_browser::chrome;
 use silvestris::file_browser::commands;
+use silvestris::file_browser::FileBrowserViewEvent;
 use silvestris::file_browser::FileProvider;
 use silvestris::file_browser::FileViewMode;
 use silvestris::icons::TemplateImage;
+use silvestris::menu::PopupMenu;
 use silvestris::sidebar::Sidebar;
 use silvestris::toolbar::Toolbar;
 use silvestris::toolbar::ToolbarDisplayMode;
@@ -38,6 +45,8 @@ use silvestris_views::source_list::SourceListEvent;
 
 use crate::app::KeeperApp;
 use crate::browser::KeeperBrowser;
+use crate::commands::info as info_command;
+use crate::info_window::InfoPanel;
 use crate::search::KeeperSearch;
 use crate::sidebar::KeeperSidebar;
 
@@ -64,9 +73,15 @@ pub struct KeeperWindow {
     browser: KeeperBrowser,
     sidebar: KeeperSidebar,
     search: KeeperSearch,
+    info_panel: Rc<RefCell<InfoPanel>>,
     window_handle: AnyWindowHandle,
     /// Last location synced to the sidebar, to avoid redundant updates.
     last_synced_location: Option<SharedString>,
+    /// Pending context-menu entries and position, set by the `ContextMenu`
+    /// event and opened on the next render.
+    pending_menu: Option<(Vec<MenuEntry>, gpui::Point<gpui::Pixels>)>,
+    /// Open context menu, kept alive while displayed.
+    context_menu: Option<Entity<PopupMenu>>,
 }
 
 impl KeeperWindow {
@@ -81,13 +96,17 @@ impl KeeperWindow {
         let window_handle = window.window_handle();
         let sidebar = KeeperSidebar::new(app, cx);
         let search = KeeperSearch::new(app, &browser, window, cx)?;
+        let info_panel = Rc::new(RefCell::new(InfoPanel::new(app, browser.view(), cx)));
         let mut this = Self {
             app: app.clone(),
             browser,
             sidebar,
             search,
+            info_panel,
             window_handle,
             last_synced_location: None,
+            pending_menu: None,
+            context_menu: None,
         };
         let app_clone = app.clone();
         let source_list = this.sidebar.source_list.clone();
@@ -169,6 +188,64 @@ impl KeeperWindow {
             },
         )
         .detach();
+        // Context menu events: build a menu from the command registry.
+        let view = this.browser.view.clone();
+        let registry = this.browser.registry.clone();
+        let pending = Rc::new(RefCell::new(
+            None as Option<(Vec<MenuEntry>, Point<gpui::Pixels>)>,
+        ));
+        let pending_for_menu = pending.clone();
+        cx.subscribe_in(&view, window, move |window, _view, event, _window, cx| {
+            let _ = window;
+            if let FileBrowserViewEvent::ContextMenu { target, position } = event {
+                let ids: &[&str] = if target.is_some() {
+                    &[
+                        silvestris::file_browser::commands::OPEN,
+                        silvestris::file_browser::commands::REVEAL,
+                        silvestris::file_browser::commands::RENAME,
+                        silvestris::file_browser::commands::COPY,
+                        silvestris::file_browser::commands::CUT,
+                        silvestris::file_browser::commands::COPY_PATH,
+                        silvestris::file_browser::commands::TRASH,
+                        crate::commands::INFO,
+                    ]
+                } else {
+                    &[
+                        silvestris::file_browser::commands::NEW_FOLDER,
+                        silvestris::file_browser::commands::PASTE,
+                    ]
+                };
+                let entries: Vec<MenuEntry> = ids
+                    .iter()
+                    .map(|id| MenuEntry::Command(CommandId::new(*id)))
+                    .collect();
+                *pending_for_menu.borrow_mut() = Some((entries, *position));
+                // Notify the window so render picks up the pending menu.
+                cx.notify();
+            }
+        })
+        .detach();
+        // Register the Get Info command on the browser's registry.
+        let info_panel_for_cmd = this.info_panel.clone();
+        let view_for_info = view.clone();
+        registry
+            .update(cx, |registry, cx| {
+                registry.register(
+                    CommandDescriptor::action(crate::commands::INFO, "Get Info")
+                        .shortcut("secondary-i"),
+                    move |_, window, cx| {
+                        let _ = window;
+                        let targets = view_for_info.read(cx).targets(cx);
+                        if targets.is_empty() {
+                            return;
+                        }
+                        info_panel_for_cmd.borrow_mut().update_from_selection(cx);
+                        info_panel_for_cmd.borrow_mut().open_or_activate(cx);
+                    },
+                    cx,
+                )
+            })
+            .expect("get info command registers once");
         Some(this)
     }
 }
@@ -186,6 +263,18 @@ impl Render for KeeperWindow {
         if self.last_synced_location.as_deref() != Some(&location) {
             self.last_synced_location = Some(location.clone());
             self.sidebar.sync_selection(&location, cx);
+        }
+
+        // Open a pending context menu, if any.
+        if let Some((entries, position)) = self.pending_menu.take() {
+            let model = MenuModel {
+                label: "File".into(),
+                entries,
+            };
+            let registry = self.browser.registry.clone();
+            let menu = cx.new(|cx| PopupMenu::new(model, registry, window, cx));
+            menu.update(cx, |menu, cx| menu.open(position, window, cx));
+            self.context_menu = Some(menu);
         }
 
         let selected = self.browser.view.read(cx).targets(cx).len();
@@ -271,7 +360,7 @@ impl KeeperWindow {
         Toolbar::new(
             "keeper-toolbar",
             "Toolbar",
-            self.browser.registry(),
+            self.browser.registry.clone(),
             vec![
                 ToolbarItem::group(
                     "navigation",
