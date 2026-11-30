@@ -312,9 +312,10 @@ impl KeeperBrowser {
                     gpui::Bounds::centered(None, gpui::size(gpui::px(820.), gpui::px(520.)), cx),
                 );
                 let app = app.clone();
-                let _ = window_controller::open(request, cx, move |_id, window, cx| {
+                let _ = window_controller::open(request, cx, move |id, window, cx| {
                     cx.new(|cx| {
-                        KeeperWindow::new(&app, window, cx, &path).expect("a Keeper window opens")
+                        KeeperWindow::new(id, &app, window, cx, &path)
+                            .expect("a Keeper window opens")
                     })
                 });
             } else if let Err(error) = host::open_with(&path, None, cx) {

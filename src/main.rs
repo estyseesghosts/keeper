@@ -32,6 +32,7 @@ mod menus;
 mod operations;
 mod persistence;
 mod preferences;
+mod restoration;
 mod search;
 mod sidebar;
 
@@ -51,10 +52,10 @@ fn open_keeper_window(cx: &mut App, app: &Rc<KeeperApp>) {
         "Keeper",
         Bounds::centered(None, size(px(820.), px(520.)), cx),
     );
-    let opened = window_controller::open(request, cx, |_id, window, cx| {
+    let opened = window_controller::open(request, cx, |id, window, cx| {
         cx.new(|cx| {
-            KeeperWindow::new(app, window, cx, &path)
-                .or_else(|| KeeperWindow::new(app, window, cx, std::path::Path::new("")))
+            KeeperWindow::new(id, app, window, cx, &path)
+                .or_else(|| KeeperWindow::new(id, app, window, cx, std::path::Path::new("")))
                 .expect("a Keeper window opens")
         })
     });
@@ -87,9 +88,9 @@ fn handle_open_request(request: &OpenRequest, app: &Rc<KeeperApp>, cx: &mut App)
                         Bounds::centered(None, size(px(820.), px(520.)), cx),
                     );
                     let app = app.clone();
-                    let _ = window_controller::open(request, cx, move |_id, window, cx| {
+                    let _ = window_controller::open(request, cx, move |id, window, cx| {
                         cx.new(|cx| {
-                            KeeperWindow::new(&app, window, cx, path)
+                            KeeperWindow::new(id, &app, window, cx, path)
                                 .expect("a Keeper window opens")
                         })
                     });
@@ -99,12 +100,7 @@ fn handle_open_request(request: &OpenRequest, app: &Rc<KeeperApp>, cx: &mut App)
             }
         }
         OpenRequest::Activate => {
-            // Bring the frontmost document window forward, or open one if none
-            // exist.
-            let _ = app;
-            if window_controller::records(cx).is_empty() {
-                open_keeper_window(cx, app);
-            }
+            restoration::activate_or_open(app, cx);
         }
         OpenRequest::Urls(_) => {
             // Out of scope for this pass.
@@ -132,7 +128,21 @@ fn main() {
         for request in host::take_pending(cx) {
             handle_open_request(&request, &app, cx);
         }
-        open_keeper_window(cx, &app);
+        // Attempt restoration; if no windows restore, open one default window.
+        restoration::register_and_restore(&app, cx);
         cx.activate(true);
+        // Persist restoration state on quit.
+        cx.on_app_quit(move |cx| {
+            restoration::persist_windows(&app, cx);
+            async {}
+        })
+        .detach();
+        // Quit when the last window closes (simple cross-platform policy).
+        cx.on_window_closed(|cx, _| {
+            if cx.windows().is_empty() {
+                cx.quit();
+            }
+        })
+        .detach();
     });
 }

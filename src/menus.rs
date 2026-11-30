@@ -106,7 +106,7 @@ fn open_keeper_window(cx: &mut App, app: &Rc<KeeperApp>) {
     let app = app.clone();
     let _ = window_controller::open(request, cx, move |_id, window, cx| {
         cx.new(|cx| {
-            crate::keeper_window::KeeperWindow::new(&app, window, cx, Path::new(""))
+            crate::keeper_window::KeeperWindow::new(_id, &app, window, cx, Path::new(""))
                 .expect("a Keeper window opens")
         })
     });
