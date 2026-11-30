@@ -9,6 +9,11 @@ param(
 
 Set-StrictMode -Version 3.0
 $ErrorActionPreference = 'Stop'
+
+if (-not $IsWindows) {
+    throw 'This capture script only supports Windows.'
+}
+
 Add-Type -AssemblyName System.Drawing
 Add-Type @'
 using System;
@@ -21,19 +26,19 @@ public static class KeeperSurface {
 }
 '@
 [void][KeeperSurface]::SetProcessDpiAwarenessContext([IntPtr]::new(-4))
-$handle = (Get-Process -Id $ProcessId).MainWindowHandle
-if ($handle -eq [IntPtr]::Zero) { throw "process $ProcessId has no main window" }
-$rect = New-Object KeeperSurface+RECT
-if (![KeeperSurface]::GetWindowRect($handle, [ref]$rect)) { throw 'GetWindowRect failed' }
-$bitmap = [System.Drawing.Bitmap]::new($rect.Right - $rect.Left, $rect.Bottom - $rect.Top)
-$graphics = [System.Drawing.Graphics]::FromImage($bitmap)
+$Handle = (Get-Process -Id $ProcessId).MainWindowHandle
+if ($Handle -eq [IntPtr]::Zero) { throw "process $ProcessId has no main window" }
+$Rect = New-Object KeeperSurface+RECT
+if (-not [KeeperSurface]::GetWindowRect($Handle, [ref]$Rect)) { throw 'GetWindowRect failed' }
+$Bitmap = [System.Drawing.Bitmap]::new($Rect.Right - $Rect.Left, $Rect.Bottom - $Rect.Top)
+$Graphics = [System.Drawing.Graphics]::FromImage($Bitmap)
 try {
-    $context = $graphics.GetHdc()
-    try { $printed = [KeeperSurface]::PrintWindow($handle, $context, 2) }
-    finally { $graphics.ReleaseHdc($context) }
-    if (!$printed) { throw 'PrintWindow failed' }
-    $bitmap.Save($Out, [System.Drawing.Imaging.ImageFormat]::Png)
+    $Context = $Graphics.GetHdc()
+    try { $Printed = [KeeperSurface]::PrintWindow($Handle, $Context, 2) }
+    finally { $Graphics.ReleaseHdc($Context) }
+    if (-not $Printed) { throw 'PrintWindow failed' }
+    $Bitmap.Save($Out, [System.Drawing.Imaging.ImageFormat]::Png)
 } finally {
-    $graphics.Dispose()
-    $bitmap.Dispose()
+    $Graphics.Dispose()
+    $Bitmap.Dispose()
 }

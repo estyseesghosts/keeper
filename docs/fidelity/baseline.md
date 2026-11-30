@@ -6,26 +6,23 @@ positions and values only.
 
 ## Environment
 
-- Keeper before the repin: `4116d06`, Silvestris `9d07ad2`.
-- Keeper after the repin: `ae0f6ef`, Silvestris `14240ca`.
-- GPUI `6b720973027999bae402df23d469026f4cced988`, Rust 1.98.1
-  (`x86_64-pc-windows-gnu`), Windows 11 build 26300.
-- Silvestris features: `files`, `std-fs`, `preferences`, `go`,
-  `source-code-pro`, `geist-sans`, `geist-mono`. No `documents`, `workflow` or
-  `tiling`.
-- Appearance: default preference (Aqua Light), Go font.
-- Display scale 175%. The window is 1439×912 device pixels, about 822×521
-  logical. No 100% capture was possible on this display.
-- References: HIG-09 `08e42df`; style guides `e20629c`.
+*   Keeper before the repin: `4116d06`, Silvestris `9d07ad2`.
+*   Keeper after the repin: `ae0f6ef`, Silvestris `14240ca`.
+*   GPUI `6b720973027999bae402df23d469026f4cced988`, Rust 1.98.1
+    (`x86_64-pc-windows-gnu`), Windows 11 build 26300.
+*   Silvestris features: `files`, `std-fs`, `preferences`, `go`,
+    `source-code-pro`, `geist-sans`, `geist-mono`. No `documents`, `workflow` or
+    `tiling`.
+*   Appearance: default preference (Aqua Light), Go font.
+*   Display scale 175%. The window is 1439×912 device pixels, about 822×521
+    logical. No 100% capture was possible on this display.
+*   References: HIG-09 `08e42df`; style guides `e20629c`.
 
 ## Reproduce
 
 ```powershell
 pwsh -NoProfile -File tools/fidelity/New-Fixture.ps1 -Path <new folder>
-pwsh -NoProfile -File tools/fidelity/Save-KeeperCapture.ps1 `
-    -Executable target/debug/keeper.exe -Fixture <folder> `
-    -OutDirectory <folder> `
-    -CaptureScript <silvestris>/tools/capture/capture-window.ps1
+pwsh -NoProfile -File tools/fidelity/Save-KeeperCapture.ps1 -Executable target/debug/keeper.exe -Fixture <folder> -OutDirectory <folder> -CaptureScript <silvestris>/tools/capture/capture-window.ps1
 ```
 
 The fixture's image and document files hold placeholder text, so they have no
@@ -43,14 +40,14 @@ The first captures were taken before the fixture fixed folder dates.
 
 ## Migration delta
 
-- Source: `TableDrag::ids` is now a method that resolves the selection at drop
-  time. `src/sidebar.rs` calls it, and the tests build `TableDrag::single`.
-- Pixels: each pair differs in 187 pixels, all inside the status text, where
-  free space changed from 141 GB to 140 GB. No visual change from the repin.
-- Gates after the repin: format, clippy and 29 tests pass, the same count as
-  before.
-- Not run: the Silvestris test suite at `14240ca`, and a manual check of
-  scroll anchoring.
+*   Source: `TableDrag::ids` is now a method that resolves the selection at drop
+    time. `src/sidebar.rs` calls it, and the tests build `TableDrag::single`.
+*   Pixels: each pair differs in 187 pixels, all inside the status text, where
+    free space changed from 141 GB to 140 GB. No visual change from the repin.
+*   Gates after the repin: format, clippy and 29 tests pass, the same count as
+    before.
+*   Not run: the Silvestris test suite at `14240ca`, and a manual check of
+    scroll anchoring.
 
 ## Ledger
 
@@ -85,18 +82,19 @@ HIG-09, whose icon size may differ from Keeper's default.
 
 ## Discrepancy checklist
 
-- [ ] Action shows a grid of squares, not a gear (Task 6).
-- [ ] Navigation, view and search controls are narrow and crowd the left edge
-  (Task 7).
-- [ ] The title has no folder proxy icon (Task 8, needs a decision).
-- [ ] The sidebar's drive and place artwork differs from Finder's (Task 10).
-- [ ] Icon columns are widely spaced (Task 11).
-- [ ] List view has no Size column in the default window (Task 11).
-- [ ] Columns view draws one column and no further column dividers (Task 11).
-- [ ] The bottom bar is too tall and its text too large (Task 13).
-- [ ] Inactive appearance is unverified: the inactive capture's traffic lights
-  match the active ones, so either the window kept activation or the inactive
-  state is not drawn (Task 8).
+*   [ ] Action shows a grid of squares, not a gear (Task 6).
+*   [ ] Navigation, view and search controls are narrow and crowd the left edge
+    (Task 7).
+*   [ ] The title has no folder proxy icon (Task 8, needs a decision).
+*   [ ] The sidebar's drive and place artwork differs from Finder's (Task 10).
+*   [ ] Icon columns are widely spaced (Task 11).
+*   [ ] List view has no Size column in the default window (Task 11).
+*   [ ] Columns view with a folder selected is not captured, so further columns
+    and dividers are unchecked (Task 11).
+*   [ ] The bottom bar is too tall and its text too large (Task 13).
+*   [ ] Inactive appearance is unverified: the inactive capture's traffic lights
+    match the active ones, so either the window kept activation or the inactive
+    state is not drawn (Task 8).
 
 ## Not captured
 

@@ -5,7 +5,7 @@
 #   pwsh -NoProfile -File tools/fidelity/New-Fixture.ps1 [-Path <new folder>]
 #
 # An existing folder is never overwritten or deleted.
-[CmdletBinding()]
+[CmdletBinding(SupportsShouldProcess)]
 param(
     [ValidateNotNullOrEmpty()]
     [string]$Path = (Join-Path ([IO.Path]::GetTempPath()) 'keeper-fidelity')
@@ -17,9 +17,12 @@ $ErrorActionPreference = 'Stop'
 if (Test-Path -LiteralPath $Path) {
     throw "'$Path' already exists; choose another -Path or remove it yourself."
 }
+if (-not $PSCmdlet.ShouldProcess($Path, 'Create fidelity fixture')) {
+    return
+}
 
-$stamp = [datetime]::new(2026, 1, 15, 12, 0, 0, [DateTimeKind]::Utc)
-$files = @(
+$Stamp = [datetime]::new(2026, 1, 15, 12, 0, 0, [DateTimeKind]::Utc)
+$Files = @(
     'Documents/Notes.txt'
     'Documents/Reports/Quarterly Report.pdf'
     'Pictures/Photo.png'
@@ -29,14 +32,14 @@ $files = @(
     '.hidden-settings'
     'Read Only/locked.txt'
 )
-$files += 1..60 | ForEach-Object { 'Item {0:d2}.txt' -f $_ }
+$Files += 1..60 | ForEach-Object { 'Item {0:d2}.txt' -f $_ }
 
 $null = New-Item -ItemType Directory -Path $Path
-foreach ($relative in $files) {
-    $file = Join-Path $Path $relative
-    $null = New-Item -ItemType Directory -Path (Split-Path -Parent $file) -Force
-    Set-Content -LiteralPath $file -Value $relative -Encoding utf8NoBOM
-    (Get-Item -LiteralPath $file -Force).LastWriteTimeUtc = $stamp
+foreach ($Relative in $Files) {
+    $File = Join-Path $Path $Relative
+    $null = New-Item -ItemType Directory -Path (Split-Path -Parent $File) -Force
+    Set-Content -LiteralPath $File -Value $Relative -Encoding utf8NoBOM
+    (Get-Item -LiteralPath $File -Force).LastWriteTimeUtc = $Stamp
 }
 (Get-Item -LiteralPath (Join-Path $Path '.hidden-settings') -Force).Attributes = 'Hidden'
 $null = New-Item -ItemType Directory -Path (Join-Path $Path 'Writable')
@@ -46,6 +49,6 @@ $null = New-Item -ItemType Directory -Path (Join-Path $Path 'Writable')
 
 # Folder times change as their contents are written, so they are set last.
 Get-ChildItem -LiteralPath $Path -Directory -Recurse |
-    ForEach-Object { $_.LastWriteTimeUtc = $stamp }
+    ForEach-Object { $_.LastWriteTimeUtc = $Stamp }
 
 Get-Item -LiteralPath $Path

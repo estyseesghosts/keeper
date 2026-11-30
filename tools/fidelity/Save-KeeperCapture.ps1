@@ -2,9 +2,12 @@
 # Captures Keeper's main window in icon, list and column view, plus an
 # inactive-window shot, using a throwaway profile. Windows only.
 #
-#   pwsh -NoProfile -File tools/fidelity/Save-KeeperCapture.ps1 `
-#       -Executable target/debug/keeper.exe -Fixture <folder> -OutDirectory <folder> `
+#   pwsh -NoProfile -File tools/fidelity/Save-KeeperCapture.ps1
+#       -Executable target/debug/keeper.exe -Fixture <folder>
+#       -OutDirectory <folder>
 #       -CaptureScript <silvestris>/tools/capture/capture-window.ps1
+#
+# (One command line, wrapped here for reading.)
 [CmdletBinding()]
 param(
     [Parameter(Mandatory)] [string]$Executable,
@@ -16,53 +19,75 @@ param(
 Set-StrictMode -Version 3.0
 $ErrorActionPreference = 'Stop'
 
+if (-not $IsWindows) {
+    throw 'This capture script only supports Windows.'
+}
+
+function Stop-CaptureProcess {
+    param([System.Diagnostics.Process]$Process)
+
+    if ($Process -and -not $Process.HasExited) {
+        Stop-Process -InputObject $Process
+        $Process.WaitForExit()
+    }
+}
+
 $Executable = (Resolve-Path -LiteralPath $Executable).Path
 $Fixture = (Resolve-Path -LiteralPath $Fixture).Path
 $null = New-Item -ItemType Directory -Path $OutDirectory -Force
 
-foreach ($mode in 'Icons', 'List', 'Columns') {
-    $profileDirectory = Join-Path ([IO.Path]::GetTempPath()) "keeper-capture-$PID-$mode"
-    $null = New-Item -ItemType Directory -Path $profileDirectory
+foreach ($Mode in 'Icons', 'List', 'Columns') {
+    $ProfileDirectory = Join-Path ([IO.Path]::GetTempPath()) "keeper-capture-$PID-$Mode"
+    $null = New-Item -ItemType Directory -Path $ProfileDirectory
     @{
         schema_version        = 1
         favorites             = @()
         sidebar               = @{ expanded = $true; width = 150.0 }
         toolbars              = @{}
         default_location      = $Fixture
-        default_view_mode     = $mode
+        default_view_mode     = $Mode
         show_hidden           = $false
         last_preferences_pane = $null
-    } | ConvertTo-Json | Set-Content -LiteralPath (Join-Path $profileDirectory 'preferences.json')
+    } | ConvertTo-Json |
+        Set-Content -LiteralPath (Join-Path $ProfileDirectory 'preferences.json') -Encoding utf8NoBOM
 
-    $previous = $env:KEEPER_CONFIG_DIR
-    $env:KEEPER_CONFIG_DIR = $profileDirectory
-    $process = $null
+    $Previous = $env:KEEPER_CONFIG_DIR
+    $env:KEEPER_CONFIG_DIR = $ProfileDirectory
+    $Process = $null
     try {
-        $process = Start-Process -FilePath $Executable -PassThru
+        $Process = Start-Process -FilePath $Executable -PassThru
         Start-Sleep -Seconds 4
-        $name = $mode.ToLowerInvariant()
-        $title = (Get-Process -Id $process.Id).MainWindowTitle
-        "$name native title: $title"
-        & $CaptureScript -Title $title -ExactTitle -TargetProcessId $process.Id `
-            -Out (Join-Path $OutDirectory "$name-active.png") -Margin 0 -WindowOnly
-        if ($mode -eq 'Icons') {
+        $Name = $Mode.ToLowerInvariant()
+        $Title = (Get-Process -Id $Process.Id).MainWindowTitle
+        Write-Verbose "$Name native title: $Title"
+        $Capture = @{
+            Title           = $Title
+            ExactTitle      = $true
+            TargetProcessId = $Process.Id
+            Out             = Join-Path $OutDirectory "$Name-active.png"
+            Margin          = 0
+            WindowOnly      = $true
+        }
+        & $CaptureScript @Capture | Write-Verbose
+        if ($Mode -eq 'Icons') {
             # Another window takes the foreground. The capture script would
             # reactivate Keeper, so this shot is taken before it can.
-            $other = Start-Process -FilePath $Executable -PassThru
+            $Other = Start-Process -FilePath $Executable -PassThru
             try {
                 Start-Sleep -Seconds 4
-                Add-Type -AssemblyName System.Drawing
-                & (Join-Path $PSScriptRoot 'Save-WindowSurface.ps1') -ProcessId $process.Id `
-                    -Out (Join-Path $OutDirectory 'icons-inactive.png')
+                $Surface = @{
+                    ProcessId = $Process.Id
+                    Out       = Join-Path $OutDirectory 'icons-inactive.png'
+                }
+                & (Join-Path $PSScriptRoot 'Save-WindowSurface.ps1') @Surface
             } finally {
-                Stop-Process -Id $other.Id
+                Stop-CaptureProcess -Process $Other
             }
         }
     } finally {
-        if ($process) { Stop-Process -Id $process.Id }
-        $env:KEEPER_CONFIG_DIR = $previous
-        Start-Sleep -Seconds 1
-        Remove-Item -LiteralPath $profileDirectory -Recurse -Force
+        Stop-CaptureProcess -Process $Process
+        $env:KEEPER_CONFIG_DIR = $Previous
+        Remove-Item -LiteralPath $ProfileDirectory -Recurse -Force
     }
 }
 
