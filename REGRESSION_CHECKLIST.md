@@ -1,141 +1,104 @@
-# Keeper Manual Regression Checklist (Task 13)
+# Keeper regression checklist
 
-This checklist covers the final polish pass for Keeper, a Snow Leopard-style
-file manager built on Silvestris. Verify each item before considering the
-project complete.
+Run the gates first, then check the rest by hand with a clean profile. Set
+`KEEPER_CONFIG_DIR` to an empty folder to get one.
 
-## Build and Style Gates
+Items marked *(tested)* also have an automated test. Those tests dispatch input
+inside GPUI, so they cannot catch faults in operating-system hit testing. Check
+toolbar clicks by hand on Windows even though they are tested.
 
-- [ ] `cargo fmt --check` passes
-- [ ] `cargo check` passes with no errors
-- [ ] `cargo test` passes (3 persistence tests)
-- [ ] `cargo clippy --all-targets` passes with no errors
-- [ ] `cargo tree -e features -i silvestris` shows no document/workflow/tiling packages
-- [ ] No `Finder`/`finder` type names in source (only descriptive references)
-- [ ] No glob imports
-- [ ] No casual `unwrap()` in production code (only `expect` with context strings)
-- [ ] All `#[non_exhaustive]` matches have fallback `_` arms
+## Gates
 
-## Visual Structure (compare against HIG-09 references)
+```text
+cargo fmt --check
+cargo check
+cargo test
+cargo clippy --all-targets
+cargo tree -e features -i silvestris
+```
 
-### Main Window
-- [ ] One unified title/toolbar (Aqua, not brushed metal)
-- [ ] Blue source-list sidebar on the left
-- [ ] White browser content area
-- [ ] Toolbar groups in correct order:
-  - [ ] Back/Forward grouped together
-  - [ ] Icons/List/Columns segmented control (3 segments, no Cover Flow)
-  - [ ] Action pop-down
-  - [ ] Flexible space
-  - [ ] Search field at the right
-- [ ] Bottom status bar with item count and free space
-- [ ] Icon-size slider visible only in Icon view
-- [ ] Dynamic folder title from provider label (not full path)
-- [ ] No application menu row inside a Keeper window
-- [ ] macOS: global menu bar shows Keeper, File, Edit, View, Go, Window, Help and follows the active window
+The feature tree must not include documents, workflow or tiling.
 
-### Get Info Panel
-- [ ] Separate `WindowRole::Panel` window
-- [ ] Narrow/tall proportions (not a right-side inspector)
-- [ ] Title: `"<name> Info"` for single item, `"Multiple Items Info"` for multiple
-- [ ] No fake editable properties (Labels, Open With, Sharing & Permissions)
+## Window
 
-## Interaction Tests
+- [ ] A fresh launch opens the default folder or Home, never the working
+  directory *(tested)*
+- [ ] No application menu row appears inside the window
+- [ ] macOS: the global menu bar follows the active window
+- [ ] Title, toolbar, source list, browser and bottom bar match the structure of
+  the Finder Home reference in `hig-09`
+- [ ] The title, taskbar entry and Window menu show the folder name *(tested)*
+- [ ] The empty part of the title row drags the window
 
-### Navigation
-- [ ] Double-click folder → same window navigates into it
-- [ ] Double-click file → system default application opens it
-- [ ] Multi-select two folders → two new Keeper windows
-- [ ] Sidebar place selection → navigates browser
-- [ ] Nested folder navigation clears misleading sidebar row selection
-- [ ] Back/Forward navigation works after view mode changes
-- [ ] Home and Enclosing Folder commands work
-- [ ] Go to Folder accepts valid paths, rejects non-folders with visible message
+## Toolbar and shortcuts
 
-### Views
-- [ ] Icons ↔ List ↔ Columns switching preserves location and selection
-- [ ] View mode segments reflect current mode
+- [ ] Real mouse clicks work on Back, Forward, each view button, Action and the
+  search field *(tested, but see above)*
+- [ ] Shortcuts still work after switching views *(tested)*
+- [ ] `secondary-n` opens a new window *(tested)*
+- [ ] `secondary-i` opens Get Info; Get Info is unavailable with no selection
+  *(tested)*
+- [ ] Undo is shown as unavailable
+- [ ] Context menus and the Action menu run their commands *(tested)*
 
-### Search
-- [ ] Type query → streamed search results without blocking UI
-- [ ] Clear field → return to exact same folder/view
-- [ ] Reveal a hit → real containing folder with item selected
-- [ ] Rename/delete a hit externally → reveal reports it disappeared (no panic)
+## Sidebar
 
-### File Operations
-- [ ] New Folder → creates folder via operation queue
-- [ ] Rename → submits through operation queue (not direct fs rename)
-- [ ] Copy → `Copy` operation request
-- [ ] Cut/Paste → `Move` operation request via clipboard
-- [ ] Duplicate → `Duplicate` operation request
-- [ ] Trash → `Trash` operation request (no permanent delete)
-- [ ] Same-volume move vs cross-volume copy behaves correctly
-- [ ] Paste collision handled by conflict sheet
-- [ ] Cancel operation works
-- [ ] Source window closed while copy runs → operation continues
+- [ ] Provider places appear with icons
+- [ ] Choosing a place navigates *(tested)*
+- [ ] A resized width persists and applies after restoration
+- [ ] A folder dragged into Places becomes a favorite *(tested)*
+- [ ] Favorites reorder without touching files *(tested)*
+- [ ] Files dragged onto a place are copied or moved *(tested)*
+- [ ] A folder dragged onto itself is refused with a message *(tested)*
 
-### Context Menus
-- [ ] Right-click item → Open, Reveal, Rename, Copy, Cut, Copy Path, Trash, Duplicate, Get Info
-- [ ] Right-click background → New Folder, Paste
-- [ ] Context menu, toolbar, and menu enabled states agree
+## Search
 
-### Menus and Shortcuts
-- [ ] Command-, opens Preferences
-- [ ] Command-N opens new Finder window
-- [ ] Command-I opens Get Info (disabled when nothing selected)
-- [ ] Command-O, Command-C, Command-V, Command-X work
-- [ ] Command-A selects all
-- [ ] Go menu: Back, Forward, Enclosing Folder, Home, Go to Folder…
-- [ ] Window menu lists open windows, marks active one
-- [ ] Two windows: activate each, menu commands operate on active window
+- [ ] Clearing the field cancels the search *(tested)*
+- [ ] Navigating leaves search *(tested)*
+- [ ] Revealing a result selects it and empties the field *(tested)*
+- [ ] A result that has disappeared shows a message
 
-### Get Info Panel
-- [ ] One file → `"<name> Info"` panel
-- [ ] Multiple files → `"Multiple Items Info"` panel
-- [ ] Selection change while panel open → panel updates targets
-- [ ] Panel close → no stale references
+## File operations
 
-### Preferences
-- [ ] Command-, opens preferences window
-- [ ] General pane: default view mode change persists
-- [ ] Sidebar pane: contents described
-- [ ] Advanced pane: show hidden files toggle persists
-- [ ] Last selected pane remembered on reopen
-- [ ] Toolbar customization via ToolbarPalette persists
+- [ ] Rename, copy and paste, duplicate and New Folder work *(tested)*
+- [ ] Trash moves items to the system trash
+- [ ] A conflict sheet appears over the window that started the operation
+- [ ] A copy into a folder shown in another window updates that window
+- [ ] Closing the source window does not stop the operation
+- [ ] A failed or partial operation shows a message in the bottom bar
 
-### Restoration
-- [ ] Open three windows at different folders/view modes, quit, relaunch → all three restored
-- [ ] Delete one saved folder between launches → parent fallback with status message
-- [ ] Operations running before quit are not resurrected
-- [ ] First launch (no saved windows) → exactly one default window
+## Get Info
 
-### Host Integration
-- [ ] OS open request for directory → opens in Keeper window
-- [ ] OS open request for file → opens in default application
-- [ ] Dock click / activation with no windows → opens one window
-- [ ] Activation with existing windows → brings existing window forward
+- [ ] One frame only, in its own narrow window
+- [ ] The window list shows `<name> Info` or `Multiple Items Info`
+  *(tested for one item)*
+- [ ] It follows the selection, reopens after closing and closes with its owner
+  *(tested)*
 
-### Themes
-- [ ] Aqua light theme is usable (target reference)
-- [ ] Aqua dark theme is usable (no Finder-specific color constants)
-- [ ] Geist fonts render correctly
+## Bottom bar
 
-## What Is NOT Tested (Out of Scope)
+- [ ] Item or selection count and free space are centered
+- [ ] The icon size slider is short, at the trailing edge, in icon view only
+- [ ] Recoverable errors replace the count until the next successful action
 
-- Cover Flow view
-- Spotlight smart searches (Today, Yesterday, All Images, All Movies)
-- Quick Look
-- Network discovery beyond places
-- Eject/unmount
-- Permanent delete
-- Finder labels/tags
-- Full Open With / Sharing & Permissions
-- Dragging files out to other applications
-- Desktop management
-- Finder tabs
-- Document registry / tiling / workflow
+## Preferences and restoration
 
-## Sign-off
+- [ ] The default view applies to new windows only *(tested)*
+- [ ] A restored window keeps its own view and sidebar width
+- [ ] Preferences reopens on the last pane
+- [ ] The hidden files checkbox saves *(tested)*
+- [ ] A missing saved folder falls back to a containing folder or the default,
+  with a message *(fallback choice tested)*
 
-Reviewer: ____________________  Date: ____________________
-All items verified: [ ] Yes  [ ] No (list exceptions: ____________________)
+## Known limits
+
+- The title Silvestris draws on the Get Info window is always `Info`.
+- On Windows, the toolbar row does not drag the window; the title row does.
+- Show/Hide Sidebar, Show/Hide Path Bar and Customize Toolbar are menu
+  commands without shortcuts, so Windows has no way to reach them.
+- Favorites cannot be removed from the sidebar.
+- A folder dragged onto the Places section is added as a favorite, so it cannot
+  be moved into one of those places from the sidebar.
+- The Action button shows Silvestris's dot-grid glyph, not a gear.
+- Cover Flow, smart searches, Quick Look, eject, permanent delete, labels,
+  tabs and dragging files to other applications are out of scope.

@@ -103,6 +103,14 @@ impl Fixture {
         self.draw();
     }
 
+    fn enabled(&mut self, id: &str) -> bool {
+        self.read(|window, cx| {
+            let registry = window.browser().registry.read(cx);
+            let descriptor = registry.descriptors().get(&CommandId::new(id));
+            descriptor.expect("a registered command").enabled
+        })
+    }
+
     fn title(&mut self, id: &str) -> String {
         self.window
             .read_with(&self.cx, |window, cx| {
@@ -599,4 +607,123 @@ fn an_invalid_go_to_folder_path_keeps_the_sheet() {
     fixture.keys("enter");
     assert!(fixture.visual().debug_bounds("silvestris-sheet").is_some());
     assert_eq!(fixture.location(), Some(root));
+}
+
+#[test]
+fn get_info_is_enabled_only_with_a_selection() {
+    let mut fixture = Fixture::new("info-enabled");
+    fixture.click("segment-view-list");
+    assert!(!fixture.enabled(crate::commands::INFO));
+    let note = fixture.root.join("note.txt");
+    fixture.select(note);
+    assert!(fixture.enabled(crate::commands::INFO));
+}
+
+#[test]
+fn keyboard_shortcuts_switch_views_and_open_windows() {
+    let mut fixture = Fixture::new("shortcuts");
+    // Each switch replaces the focused view; the next shortcut must still land.
+    fixture.keys("secondary-2");
+    assert_eq!(fixture.view_mode(), FileViewMode::List);
+    fixture.keys("secondary-3");
+    assert_eq!(fixture.view_mode(), FileViewMode::Columns);
+    fixture.keys("secondary-1");
+    assert_eq!(fixture.view_mode(), FileViewMode::Icons);
+    fixture.keys("secondary-n");
+    fixture.until("a second window", |fixture| fixture.cx.windows().len() == 2);
+}
+
+#[test]
+fn the_action_menu_runs_its_commands() {
+    let mut fixture = Fixture::new("action");
+    fixture.click("action");
+    // "New Folder" is the first entry of the Action menu.
+    fixture.keys("down enter");
+    fixture.wait_for(|root| fs::read_dir(root).expect("fixture folder").count() == 3);
+}
+
+#[test]
+fn opening_a_folder_and_choosing_a_sidebar_place_navigate() {
+    let mut fixture = Fixture::new("open");
+    let child = fixture.root.join("child");
+    fixture.click("segment-view-list");
+    fixture.select(child.clone());
+    fixture.dispatch(silvestris::file_browser::commands::OPEN);
+    assert_eq!(fixture.location(), Some(child));
+
+    let home = fixture.app.provider.home().expect("a home folder");
+    fixture.update(|window, cx| {
+        window.sidebar_mut().source_list.update(cx, |_, cx| {
+            cx.emit(SourceListEvent::Selected(home.to_string()));
+        });
+    });
+    let expected = fixture.app.provider.resolve(&home);
+    assert_eq!(fixture.location(), expected);
+}
+
+#[test]
+fn no_two_commands_share_a_shortcut() {
+    let mut fixture = Fixture::new("clashes");
+    let clashes = fixture.read(|window, cx| {
+        let registry = window.browser().registry.read(cx);
+        let mut seen = std::collections::BTreeMap::<String, Vec<String>>::new();
+        for descriptor in registry.descriptors().iter() {
+            if let Some(shortcut) = &descriptor.shortcut {
+                let id = descriptor.id.as_str().to_string();
+                seen.entry(shortcut.to_string()).or_default().push(id);
+            }
+        }
+        seen.retain(|_, ids| ids.len() > 1);
+        seen
+    });
+    assert!(clashes.is_empty(), "{clashes:?}");
+}
+
+#[test]
+fn rename_copy_and_paste_change_the_folder() {
+    use silvestris::file_browser::commands;
+    let mut fixture = Fixture::new("edit");
+    let root = fixture.root.clone();
+    fixture.click("segment-view-list");
+    fixture.select(root.join("note.txt"));
+    fixture.dispatch(commands::RENAME);
+    fixture.type_over("renamed.txt");
+    fixture.keys("enter");
+    fixture.wait_for(|root| root.join("renamed.txt").exists());
+
+    fixture.until("the renamed row", |fixture| {
+        fixture.select(fixture.root.join("renamed.txt"));
+        fixture.selection() == ["renamed.txt"]
+    });
+    fixture.dispatch(commands::COPY);
+    fixture.navigate(root.join("child"));
+    fixture.dispatch(commands::PASTE);
+    fixture.wait_for(|root| root.join("child").join("renamed.txt").exists());
+}
+
+#[test]
+fn the_hidden_files_checkbox_saves_the_preference() {
+    let mut fixture = Fixture::new("hidden");
+    let app = fixture.app.clone();
+    fixture.cx.update(|cx| {
+        app.preferences.update(cx, |preferences, cx| {
+            preferences
+                .set(
+                    "last_preferences_pane",
+                    |value| value.last_preferences_pane = Some("advanced".into()),
+                    cx,
+                )
+                .expect("preference saves");
+        });
+    });
+    fixture.dispatch(crate::commands::PREFERENCES);
+    let mut cx = VisualTestContext::from_window(fixture.cx.windows()[1], &fixture.cx);
+    cx.run_until_parked();
+    cx.update(|window, cx| window.draw(cx).clear(cx));
+    let checkbox = cx.debug_bounds("pref-show-hidden").expect("the checkbox");
+    cx.simulate_click(checkbox.center(), Modifiers::default());
+    cx.run_until_parked();
+    assert!(fixture
+        .cx
+        .update(|cx| app.preferences.read(cx).value().show_hidden));
 }

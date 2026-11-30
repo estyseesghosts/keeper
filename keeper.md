@@ -1,5 +1,13 @@
 # Finder-Like File Manager — Bounded Implementation Plan
 
+## Repair state
+
+The first implementation of this plan was repaired as set out in
+`keeper-repair.md`. This document records the original intent, so its
+acceptance language is not a statement that every item works.
+`REGRESSION_CHECKLIST.md` lists what is covered by tests, what still needs a
+manual check and the known limits.
+
 ## Baseline and hard scope boundary
 
 This plan is grounded in these exact source revisions:

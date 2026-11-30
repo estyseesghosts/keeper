@@ -401,6 +401,12 @@ impl KeeperWindow {
                 this.sidebar.reload_favorites(cx);
                 cx.notify();
             }),
+            // Switching views removes the focused element, which would leave
+            // every shortcut dead until the next click.
+            cx.on_focus_lost(window, |this, window, cx| {
+                let content = this.browser.view.read(cx).content_focus_handle(cx);
+                window.focus(&content, cx);
+            }),
             // The global menu bar shows the active window's commands.
             cx.observe_window_activation(window, |this, window, cx| {
                 if window.is_window_active() {
@@ -647,28 +653,38 @@ impl KeeperWindow {
         cx.notify();
     }
 
-    /// Title the Show/Hide commands after what they will do now.
+    /// Title the Show/Hide commands after what they will do now, and enable
+    /// Get Info only while something is selected.
     fn publish_view_commands(&self, cx: &mut Context<Self>) {
         let sidebar = if self.sidebar.preference().expanded {
             "Hide Sidebar"
         } else {
             "Show Sidebar"
         };
-        let path_bar = if self.browser.view.read(cx).settings().path_bar {
+        let view = self.browser.view.read(cx);
+        let path_bar = if view.settings().path_bar {
             "Hide Path Bar"
         } else {
             "Show Path Bar"
         };
+        let selected = !view.targets(cx).is_empty();
         self.browser.registry.update(cx, |registry, cx| {
-            for (id, title) in [
-                (crate::commands::TOGGLE_SIDEBAR, sidebar),
-                (crate::commands::TOGGLE_PATH_BAR, path_bar),
+            for (id, title, enabled) in [
+                (crate::commands::TOGGLE_SIDEBAR, sidebar, true),
+                (crate::commands::TOGGLE_PATH_BAR, path_bar, true),
+                (crate::commands::INFO, "Get Info", selected),
             ] {
-                let current = registry.descriptors().get(&CommandId::new(id));
-                if current.is_some_and(|current| current.label != title) {
-                    // The id was registered with the window.
-                    let _ = registry.publish(CommandDescriptor::action(id, title), cx);
+                let Some(current) = registry.descriptors().get(&CommandId::new(id)) else {
+                    continue;
+                };
+                if current.label == title && current.enabled == enabled {
+                    continue;
                 }
+                let mut descriptor = current.clone();
+                descriptor.label = title.to_string();
+                descriptor.enabled = enabled;
+                // The id was registered with the window.
+                let _ = registry.publish(descriptor, cx);
             }
         });
     }
@@ -741,6 +757,7 @@ impl KeeperWindow {
     fn browser_view_event(&mut self, event: &FileBrowserViewEvent, cx: &mut Context<Self>) {
         match event {
             FileBrowserViewEvent::SelectionChanged => {
+                self.publish_view_commands(cx);
                 if self.info_panel.open_window(cx).is_some() {
                     let targets = self.browser.view.read(cx).targets(cx);
                     self.info_panel.follow(targets, cx);
