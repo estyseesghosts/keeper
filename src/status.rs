@@ -102,6 +102,22 @@ fn failure_summary(report: &OperationReport) -> Option<String> {
     });
     let first = errors.next();
     let failed = errors.count() + usize::from(first.is_some());
+    let partly_moved = report
+        .items
+        .iter()
+        .filter(|item| matches!(item.status, ItemStatus::PartiallyMoved { .. }))
+        .count();
+    if partly_moved > 0 {
+        let mut message = if partly_moved == 1 {
+            "The copy completed, but some source data was left in place.".to_string()
+        } else {
+            format!("{partly_moved} items were copied, but some source data was left in place.")
+        };
+        if let Some(error) = first {
+            message.push_str(&format!(" Other items failed ({failed}). {error}"));
+        }
+        return Some(message);
+    }
     let completed = report
         .items
         .iter()
