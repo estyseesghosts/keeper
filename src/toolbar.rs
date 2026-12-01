@@ -92,3 +92,18 @@ pub fn items(search: Entity<TextField>) -> Vec<ToolbarItem> {
     items.push(ToolbarItem::search("search", "Search", search));
     items
 }
+
+#[cfg(test)]
+mod tests {
+    use silvestris::toolbar::ToolbarLayout;
+
+    use super::customizable_items;
+
+    // Saved arrangements refer to these ids. Changing one needs a migration.
+    #[test]
+    fn default_arrangement_keeps_its_saved_ids() {
+        let layout = ToolbarLayout::default_for(&customizable_items());
+        assert_eq!(layout.order, ["navigation", "view", "action"]);
+        assert!(layout.hidden.is_empty());
+    }
+}
