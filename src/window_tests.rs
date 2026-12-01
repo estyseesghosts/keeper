@@ -372,7 +372,9 @@ fn list_view_uses_measured_finder_attribute_columns() {
     fixture.draw();
     let mut cx = fixture.visual();
     let name = cx.debug_bounds("table-header-name").expect("name column");
-    let modified = cx.debug_bounds("table-header-modified").expect("date column");
+    let modified = cx
+        .debug_bounds("table-header-modified")
+        .expect("date column");
     let size = cx.debug_bounds("table-header-size").expect("size column");
     let kind = cx.debug_bounds("table-header-kind").expect("kind column");
     assert_eq!(modified.left() - name.left(), gpui::px(300.0));
