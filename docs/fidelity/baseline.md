@@ -93,7 +93,8 @@ HIG-09, whose icon size may differ from Keeper's default.
     `03-aqua-interface/controls.md`, p. 293 (Tasks 6 and 7). Keeper adopts
     Silvestris `af4cc51`, which uses a 41 px control width from
     a Finder capture. Arrow size and spacing are estimates documented in
-    Silvestris `docs/exceptions.md`.
+    Silvestris `docs/exceptions.md`. The user confirmed the arrow is visible
+    in Keeper.
 *   [ ] The title has no folder proxy icon (Task 8, needs a decision).
 *   [ ] The sidebar's drive and place artwork differs from Finder's (Task 10).
 *   [ ] Icon columns are widely spaced (Task 11).
