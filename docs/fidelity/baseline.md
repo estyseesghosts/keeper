@@ -116,6 +116,10 @@ path bar hidden.
     with Kind filling the remaining viewport. Explicit saved column settings
     still take precedence. Narrow-width behavior and native visual comparison
     remain open.
+*   [x] List view opened with no sorted column, while the HIG-09 `finder.png` shows
+    the Name header sorted (blue gradient, triangle). Keeper now opens sorted by
+    Name ascending. Capture `sort-header/list-active.png` (private, not
+    committed) matches the reference header treatment (Task 11).
 *   [ ] Columns view with a folder selected is not captured, so further columns
     and dividers are unchecked (Task 11).
 *   [ ] The baseline bottom bar was too tall and its text too large (Task 13).

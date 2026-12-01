@@ -24,6 +24,8 @@ use silvestris::file_browser::FileBrowserView;
 use silvestris::file_browser::FileBrowserViewEvent;
 use silvestris::file_browser::FileBrowserViewOptions;
 use silvestris::file_browser::FileProvider;
+use silvestris::file_browser::FileSort;
+use silvestris::file_browser::FileSortKey;
 use silvestris::file_browser::FileTarget;
 use silvestris::file_browser::LocationEntry;
 use silvestris::file_browser::LocationEntryEvent;
@@ -63,6 +65,11 @@ impl KeeperBrowser {
         let view = cx.new(|cx| {
             let mut view = FileBrowserView::new(model.clone(), options, window, cx);
             Self::show_default_list_columns(&mut view, cx);
+            // Finder opens sorted by name and marks that column's header.
+            view.set_sort(
+                FileSort::new(FileSortKey::Name, FileSortKey::Name.default_direction()),
+                cx,
+            );
             view
         });
         let registry = cx.new(|_| CommandRegistry::default());
