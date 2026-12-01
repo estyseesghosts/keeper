@@ -219,11 +219,18 @@ impl KeeperSidebar {
                     self.reorder_favorite(&row.id, target, cx)
                 }
                 DropPayload::Items(SourceDragItem::Items(drag)) => {
-                    let copy = *operation == DragOperation::Copy;
                     let ids = drag.ids(cx);
-                    let action = self.drop_items(&ids, target, copy, cx);
+                    let action = self.drop_items(&ids, target, *operation, cx);
                     if matches!(action, SidebarAction::Refused(_)) {
                         // The drag image returns to its source.
+                        drag.reject();
+                    }
+                    Some(action)
+                }
+                DropPayload::Items(SourceDragItem::Icons(drag)) => {
+                    let ids = drag.ids(cx);
+                    let action = self.drop_items(&ids, target, *operation, cx);
+                    if matches!(action, SidebarAction::Refused(_)) {
                         drag.reject();
                     }
                     Some(action)
@@ -273,9 +280,10 @@ impl KeeperSidebar {
         &mut self,
         ids: &[ItemId],
         target: &SourceDrop,
-        copy: bool,
+        operation: DragOperation,
         cx: &mut App,
     ) -> SidebarAction {
+        let copy = operation == DragOperation::Copy;
         let (row, after) = match target {
             SourceDrop::Before(row) => (row, false),
             SourceDrop::After(row) | SourceDrop::Into(row) => (row, true),

@@ -15,9 +15,7 @@ use gpui::Bounds;
 use gpui::Context;
 use gpui::Div;
 use gpui::Entity;
-use gpui::InteractiveElement;
 use gpui::IntoElement;
-use gpui::MouseButton;
 use gpui::ParentElement;
 use gpui::Render;
 use gpui::SharedString;
@@ -852,17 +850,7 @@ impl Render for KeeperWindow {
         .child(
             WindowFrame::new(self.title.clone())
                 .role(WindowRole::Document)
-                .toolbar(
-                    // The title band starts a window move on any press that
-                    // reaches it, and Windows then swallows the release, so
-                    // Silvestris's segmented items would never be clicked.
-                    // Presses stop here; the title row still drags.
-                    div()
-                        .size_full()
-                        .on_mouse_down(MouseButton::Left, |_, _, cx| cx.stop_propagation())
-                        .child(toolbar),
-                    height,
-                )
+                .toolbar(toolbar, height)
                 .bottom_bar(bottom)
                 .child(
                     div()
