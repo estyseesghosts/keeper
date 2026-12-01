@@ -7,7 +7,7 @@ publish = false
 description = "A basic Snow Leopard-style file manager built on Silvestris."
 
 [dependencies]
-silvestris = { git = "https://github.com/estyseesghosts/silvestris.git", rev = "af4cc515eb007e6b488eb95a10de80f32beb19c5", default-features = false, features = [
+silvestris = { git = "https://github.com/estyseesghosts/silvestris.git", rev = "aa91e1f15b61f9604fd029e0c3e6e0f354dccb64", default-features = false, features = [
     "files",
     "std-fs",
     "preferences",
@@ -16,8 +16,8 @@ silvestris = { git = "https://github.com/estyseesghosts/silvestris.git", rev = "
     "geist-sans",
     "geist-mono",
 ] }
-silvestris-controls = { git = "https://github.com/estyseesghosts/silvestris.git", rev = "af4cc515eb007e6b488eb95a10de80f32beb19c5", default-features = false }
-silvestris-views = { git = "https://github.com/estyseesghosts/silvestris.git", rev = "af4cc515eb007e6b488eb95a10de80f32beb19c5", default-features = false }
+silvestris-controls = { git = "https://github.com/estyseesghosts/silvestris.git", rev = "aa91e1f15b61f9604fd029e0c3e6e0f354dccb64", default-features = false }
+silvestris-views = { git = "https://github.com/estyseesghosts/silvestris.git", rev = "aa91e1f15b61f9604fd029e0c3e6e0f354dccb64", default-features = false }
 gpui = { git = "https://github.com/zed-industries/zed", rev = "6b720973027999bae402df23d469026f4cced988", default-features = false }
 gpui_platform = { git = "https://github.com/zed-industries/zed", rev = "6b720973027999bae402df23d469026f4cced988", default-features = false }
 serde = { version = "1", features = ["derive"] }
@@ -32,7 +32,7 @@ gpui_platform = { git = "https://github.com/zed-industries/zed", rev = "6b720973
 # `test-support` is a development-only capability: production features stay
 # narrow, while tests can use the Silvestris scenario harness.
 [dev-dependencies]
-silvestris = { git = "https://github.com/estyseesghosts/silvestris.git", rev = "af4cc515eb007e6b488eb95a10de80f32beb19c5", default-features = false, features = [
+silvestris = { git = "https://github.com/estyseesghosts/silvestris.git", rev = "aa91e1f15b61f9604fd029e0c3e6e0f354dccb64", default-features = false, features = [
     "std-fs",
     "go",
     "source-code-pro",
