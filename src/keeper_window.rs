@@ -24,6 +24,7 @@ use gpui::Styled;
 use gpui::Subscription;
 use gpui::Task;
 use gpui::Window;
+use silvestris::bottom_bar;
 use silvestris::chrome::WindowFrame;
 use silvestris::command::CommandRegistry;
 use silvestris::command::CommandScope;
@@ -928,31 +929,18 @@ impl Render for KeeperWindow {
 }
 
 impl KeeperWindow {
-    /// The status text, centered between two equal flexible sides, with the
-    /// icon size slider in the trailing one. Search results show their own
-    /// count, so only failures appear while searching.
+    /// Search results show their own count, so only messages appear while searching.
     fn bottom_bar(&self, view_mode: FileViewMode, cx: &mut Context<Self>) -> Div {
         let searching = self.search.is_searching();
         let status = self
             .status_message
             .clone()
             .or_else(|| (!searching).then(|| self.browser.view.read(cx).status_text(cx)));
-        let slider = (!searching && view_mode == FileViewMode::Icons)
-            .then(|| chrome::icon_size_slider("keeper-icon-size", &self.browser.view, cx));
-        div()
-            .size_full()
-            .flex()
-            .items_center()
-            .px(px(8.))
-            .child(div().flex_1())
-            .child(div().min_w_0().truncate().children(status))
-            .child(
-                div()
-                    .flex_1()
-                    .flex()
-                    .justify_end()
-                    .children(slider.map(|slider| div().w(px(SLIDER_WIDTH)).child(slider))),
-            )
+        let slider = (!searching && view_mode == FileViewMode::Icons).then(|| {
+            let slider = chrome::icon_size_slider("keeper-icon-size", &self.browser.view, cx);
+            (px(SLIDER_WIDTH), slider.into_any_element())
+        });
+        bottom_bar::centered_status("keeper-status", status, slider, cx)
     }
 
     /// Everything beside the sidebar: search results while searching,

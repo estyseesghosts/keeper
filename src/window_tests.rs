@@ -585,6 +585,39 @@ fn the_window_title_follows_the_folder() {
 }
 
 #[test]
+fn status_layout_keeps_the_slider_visible_only_in_the_icon_browser() {
+    let mut fixture = Fixture::new("status-layout");
+    fixture.click("segment-view-icons");
+    fixture
+        .visual()
+        .simulate_resize(gpui::size(gpui::px(420.0), gpui::px(400.0)));
+    fixture.update(|window, cx| {
+        window.set_status(
+            "The selected files could not be moved to the requested folder.".into(),
+            cx,
+        );
+    });
+    let mut cx = fixture.visual();
+    let status = cx.debug_bounds("keeper-status").expect("status text");
+    let slider = cx
+        .debug_bounds("keeper-icon-size")
+        .expect("icon size slider");
+    assert!((status.center().x - gpui::px(210.0)).as_f32().abs() <= 1.0);
+    assert!(status.right() < slider.left());
+    assert_eq!(slider.size.width, gpui::px(80.0));
+
+    fixture.search_for("note");
+    assert!(fixture.searching());
+    assert!(fixture.visual().debug_bounds("keeper-icon-size").is_none());
+    fixture.keys("secondary-a backspace");
+    assert!(!fixture.searching());
+    assert!(fixture.visual().debug_bounds("keeper-icon-size").is_some());
+    fixture.dispatch(silvestris::file_browser::commands::VIEW_LIST);
+    assert!(fixture.visual().debug_bounds("keeper-icon-size").is_none());
+    assert!(fixture.visual().debug_bounds("keeper-status").is_some());
+}
+
+#[test]
 fn replacement_status_gets_a_full_display_interval() {
     let mut fixture = Fixture::new("status-expiry");
     fixture.update(|window, cx| window.set_status("First operation failed.".into(), cx));

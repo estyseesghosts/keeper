@@ -101,8 +101,13 @@ HIG-09, whose icon size may differ from Keeper's default.
 *   [ ] List view has no Size column in the default window (Task 11).
 *   [ ] Columns view with a folder selected is not captured, so further columns
     and dividers are unchecked (Task 11).
-*   [ ] The bottom bar is too tall and its text too large (Task 13). Keeper
-    `9d745ec` uses the 24 px status bar; text size and a recapture remain.
+*   [ ] The baseline bottom bar was too tall and its text too large (Task 13).
+    Keeper `9d745ec` adopted the measured 24 px band. Silvestris `3ce0be8`
+    supplies the centered layout and uses the theme's status text role (11 px
+    in Aqua). The full value is available as a help tag and accessibility
+    label. Headless layout checks cover centering, truncation, and the
+    trailing control at narrow widths. Visual comparison of the text
+    baseline, path divider, and active and inactive states remains open.
 *   [ ] Inactive appearance is unverified: the inactive capture's traffic lights
     match the active ones, so either the window kept activation or the inactive
     state is not drawn (Task 8).
