@@ -544,6 +544,12 @@ impl KeeperWindow {
                 eprintln!("keeper: could not list the folder: {error}");
                 self.set_status(error.to_string().into(), cx);
             }
+            FileBrowserEvent::Loaded { location, .. }
+            | FileBrowserEvent::Refreshed { location, .. }
+                if location == self.browser.model.read(cx).location() =>
+            {
+                self.info_windows.reconcile_listing(&self.browser.model, cx);
+            }
             // Redrawing on other model changes is the observer's job.
             _ => {}
         }

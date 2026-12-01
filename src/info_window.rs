@@ -15,6 +15,7 @@ use gpui::Bounds;
 use gpui::SharedString;
 use silvestris::file_browser::info::view::FileInfoView;
 use silvestris::file_browser::info::StandardTypes;
+use silvestris::file_browser::FileBrowserModel;
 use silvestris::file_browser::FileTarget;
 use silvestris::window_controller;
 use silvestris::window_controller::AppWindowId;
@@ -76,6 +77,30 @@ impl InfoWindows {
             self.show_subject(vec![target], cx)?;
         }
         Ok(())
+    }
+
+    /// Close windows whose subject disappeared from a complete parent listing.
+    pub fn reconcile_listing(&mut self, model: &gpui::Entity<FileBrowserModel>, cx: &mut App) {
+        let model = model.read(cx);
+        if !model.warnings().is_empty() {
+            return;
+        }
+        let controller = model.controller().read(cx);
+        let missing: Vec<_> = self
+            .opened
+            .iter()
+            .filter(|info| {
+                info.subject.iter().any(|target| {
+                    &target.parent == model.location()
+                        && controller.index_of(&target.entry.id).is_none()
+                })
+            })
+            .map(|info| info.id)
+            .collect();
+        self.opened.retain(|info| !missing.contains(&info.id));
+        for id in missing {
+            window_controller::close(id, cx);
+        }
     }
 
     fn show_subject(&mut self, subject: Vec<FileTarget>, cx: &mut App) -> Result<(), String> {

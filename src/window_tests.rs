@@ -690,6 +690,22 @@ fn get_info_keeps_its_file_and_closes_with_its_window() {
 }
 
 #[test]
+fn get_info_closes_when_its_file_disappears_from_the_listing() {
+    let mut fixture = Fixture::new("info-deleted");
+    let note = fixture.root.join("note.txt");
+    fixture.select(note.clone());
+    fixture.dispatch(crate::commands::INFO);
+    let id = fixture.read(|window, cx| window.open_info_windows(cx)[0]);
+    fs::remove_file(note).expect("delete the fixture file");
+    fixture.dispatch(silvestris::file_browser::commands::REFRESH);
+    fixture.until("the missing item's info window to close", |fixture| {
+        fixture
+            .cx
+            .update(|cx| silvestris::window_controller::record(id, cx).is_none())
+    });
+}
+
+#[test]
 fn an_invalid_go_to_folder_path_keeps_the_sheet() {
     let mut fixture = Fixture::new("goto-invalid");
     let root = fixture.root.clone();
