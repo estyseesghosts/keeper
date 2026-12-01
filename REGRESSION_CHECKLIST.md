@@ -72,7 +72,7 @@ The feature tree must not include documents, workflow or tiling.
 - [ ] One frame only, in its own narrow window
 - [ ] The window list shows `<name> Info` or `Multiple Items Info`
   *(tested for one item)*
-- [ ] It follows the selection, reopens after closing and closes with its owner
+- [ ] It stays on its file when the selection changes, another file opens another window, and all close with their owner
   *(tested)*
 
 ## Bottom bar

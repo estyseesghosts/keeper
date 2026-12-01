@@ -554,36 +554,43 @@ fn sidebar_drops_add_reorder_and_transfer() {
 }
 
 #[test]
-fn get_info_follows_selection_reopens_and_closes_with_its_window() {
+fn get_info_keeps_its_file_and_closes_with_its_window() {
     let mut fixture = Fixture::new("info");
     fixture.click("segment-view-list");
     let note = fixture.root.join("note.txt");
     let child = fixture.root.join("child");
-    fixture.select(note);
-    fixture.dispatch(crate::commands::INFO);
-    let panel = fixture
-        .read(|window, cx| window.info_window(cx))
-        .expect("a panel");
+    let info_windows =
+        |fixture: &mut Fixture| fixture.read(|window, cx| window.open_info_windows(cx));
     let title = |fixture: &mut Fixture, id| {
         fixture
             .cx
             .update(|cx| silvestris::window_controller::record(id, cx))
             .map(|record| record.title.to_string())
     };
-    assert_eq!(title(&mut fixture, panel).as_deref(), Some("note.txt Info"));
+    fixture.select(note.clone());
+    fixture.dispatch(crate::commands::INFO);
+    let first = info_windows(&mut fixture)[0];
 
     fixture.select(child);
-    assert_eq!(title(&mut fixture, panel).as_deref(), Some("child Info"));
+    assert_eq!(title(&mut fixture, first).as_deref(), Some("note.txt Info"));
+
+    fixture.dispatch(crate::commands::INFO);
+    let both = info_windows(&mut fixture);
+    assert_eq!(both.len(), 2);
+    assert_eq!(title(&mut fixture, both[1]).as_deref(), Some("child Info"));
+
+    fixture.select(note);
+    fixture.dispatch(crate::commands::INFO);
+    assert_eq!(info_windows(&mut fixture), both);
 
     fixture
         .cx
-        .update(|cx| silvestris::window_controller::close(panel, cx));
+        .update(|cx| silvestris::window_controller::close(first, cx));
     fixture.draw();
     fixture.dispatch(crate::commands::INFO);
-    let reopened = fixture
-        .read(|window, cx| window.info_window(cx))
-        .expect("a second panel");
-    assert_ne!(reopened, panel);
+    let reopened = info_windows(&mut fixture);
+    assert_eq!(reopened.len(), 2);
+    assert!(!reopened.contains(&first));
 
     let id = fixture.read(|window, _| window.id());
     fixture

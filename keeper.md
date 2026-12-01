@@ -812,7 +812,7 @@ Use:
 6. Put a `FileInfoView` in a `WindowFrame`. Set its targets from the current selection.
 7. Title a single-item panel `"<name> Info"`. For multiple items, use a stable summary title such as `"Multiple Items Info"` instead of manufacturing one filename.
 8. Keep the panel narrow/tall rather than turning it into a right inspector column.
-9. If selection changes while that window's Get Info panel remains open, update the existing panel's targets. Do not spawn a new panel on every selection change unless the user explicitly asks for another instance.
+9. A Get Info window stays on the item it was opened for; selection changes never alter it. Invoking Get Info on another item opens another window, and on an item that already has one brings that window forward.
 10. Use only sections/data `FileInfoView` actually provides. Do not add inert Spotlight Comments, Labels, Open With, Sharing & Permissions, lock controls, or editable extension fields merely to match the screenshot.
 11. Let the panel relationship determine activation/deactivation behavior. Do not fake floating with z-index hacks.
 

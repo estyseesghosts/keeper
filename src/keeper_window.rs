@@ -54,7 +54,7 @@ use silvestris_views::source_list::SourceListEvent;
 
 use crate::app::KeeperApp;
 use crate::browser::KeeperBrowser;
-use crate::info_window::InfoPanel;
+use crate::info_window::InfoWindows;
 use crate::menus;
 use crate::preferences;
 use crate::search::KeeperSearch;
@@ -269,7 +269,7 @@ pub struct KeeperWindow {
     browser: KeeperBrowser,
     sidebar: KeeperSidebar,
     search: KeeperSearch,
-    info_panel: InfoPanel,
+    info_windows: InfoWindows,
     reporter: Reporter,
     /// The folder label, shared by the frame, native window and Window menu.
     title: SharedString,
@@ -351,7 +351,7 @@ impl KeeperWindow {
         let sidebar = KeeperSidebar::new(app, restored_sidebar_width, cx);
         let search = KeeperSearch::new(app, &browser, window, cx)
             .expect("the standard filesystem provider supports search");
-        let info_panel = InfoPanel::new(app, id, cx);
+        let info_windows = InfoWindows::new(app, id);
         let registry = browser.registry.clone();
 
         menus::install(&registry, app, cx);
@@ -425,7 +425,7 @@ impl KeeperWindow {
             browser,
             sidebar,
             search,
-            info_panel,
+            info_windows,
             reporter,
             title,
             status_message: None,
@@ -542,16 +542,16 @@ impl KeeperWindow {
 
     fn get_info(&mut self, cx: &mut Context<Self>) {
         let targets = self.browser.view.read(cx).targets(cx);
-        if let Err(error) = self.info_panel.show(targets, cx) {
+        if let Err(error) = self.info_windows.show(targets, cx) {
             eprintln!("keeper: could not open Get Info: {error}");
             self.set_status("The Info window could not be opened.".into(), cx);
         }
     }
 
-    /// The open Get Info panel.
+    /// The open Get Info windows, oldest first.
     #[cfg(test)]
-    pub fn info_window(&self, cx: &App) -> Option<AppWindowId> {
-        self.info_panel.open_window(cx)
+    pub fn open_info_windows(&self, cx: &App) -> Vec<AppWindowId> {
+        self.info_windows.open_windows(cx)
     }
 
     /// This window's controller id.
@@ -750,16 +750,12 @@ impl KeeperWindow {
         }
     }
 
-    /// Follow the selection in Get Info, and remember a context-menu request
-    /// for the next render.
+    /// Track the selection, and remember a context-menu request for the next
+    /// render.
     fn browser_view_event(&mut self, event: &FileBrowserViewEvent, cx: &mut Context<Self>) {
         match event {
             FileBrowserViewEvent::SelectionChanged => {
                 self.publish_view_commands(cx);
-                if self.info_panel.open_window(cx).is_some() {
-                    let targets = self.browser.view.read(cx).targets(cx);
-                    self.info_panel.follow(targets, cx);
-                }
                 self.record_content_descriptor(cx);
                 cx.notify();
             }

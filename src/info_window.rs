@@ -1,18 +1,18 @@
-//! Separate Get Info panel using `FileInfoView`.
+//! Get Info windows built on `FileInfoView`.
 //!
-//! A `WindowRole::Panel` owned by its originating Keeper window. It shows
-//! details for the current selection and follows selection changes. The
-//! window controller's title ("<name> Info") names it in the Window menu;
-//! the frame `FileInfoView` draws is always titled "Info".
+//! Each window is a `WindowRole::Panel` owned by its originating Keeper window
+//! and stays on the items it was opened for, whatever is selected later. The
+//! window controller's title ("<name> Info") names it in the Window menu; the
+//! frame `FileInfoView` draws is always titled "Info".
 
 use std::rc::Rc;
 
+use gpui::point;
 use gpui::px;
 use gpui::size;
 use gpui::App;
 use gpui::AppContext;
 use gpui::Bounds;
-use gpui::Entity;
 use gpui::SharedString;
 use silvestris::file_browser::info::view::FileInfoView;
 use silvestris::file_browser::info::StandardTypes;
@@ -24,75 +24,92 @@ use silvestris::window_role::WindowRole;
 
 use crate::app::KeeperApp;
 
-/// The Get Info panel of one Keeper window.
-pub struct InfoPanel {
+/// Beyond this many items, one summary window replaces a window per item.
+/// Estimated.
+const MOST_SEPARATE_WINDOWS: usize = 10;
+
+/// Offset between stacked Info windows, so a new one does not hide the last.
+/// Estimated.
+const CASCADE: f32 = 20.0;
+
+/// The Get Info windows of one Keeper window.
+pub struct InfoWindows {
+    app: Rc<KeeperApp>,
     owner: AppWindowId,
-    info_view: Entity<FileInfoView>,
-    /// The panel last opened; it may since have been closed.
-    panel: Option<AppWindowId>,
-    /// What the panel describes. Kept while the selection is empty.
-    targets: Vec<FileTarget>,
+    /// Oldest first. A window may since have been closed.
+    opened: Vec<OpenedInfo>,
 }
 
-impl InfoPanel {
-    /// Create the panel, not yet open, for the window `owner`.
-    pub fn new(app: &Rc<KeeperApp>, owner: AppWindowId, cx: &mut App) -> Self {
-        let info_view =
-            cx.new(|cx| FileInfoView::new(app.provider.clone(), Rc::new(StandardTypes), cx));
+struct OpenedInfo {
+    subject: Vec<FileTarget>,
+    id: AppWindowId,
+}
+
+impl InfoWindows {
+    /// No windows yet, for the window `owner`.
+    pub fn new(app: &Rc<KeeperApp>, owner: AppWindowId) -> Self {
         Self {
+            app: app.clone(),
             owner,
-            info_view,
-            panel: None,
-            targets: Vec::new(),
+            opened: Vec::new(),
         }
     }
 
-    /// The open panel's window, if it is still open.
-    pub fn open_window(&self, cx: &App) -> Option<AppWindowId> {
-        self.panel
+    /// The Info windows still open, oldest first.
+    #[cfg(test)]
+    pub fn open_windows(&self, cx: &App) -> Vec<AppWindowId> {
+        self.opened
+            .iter()
+            .map(|info| info.id)
             .filter(|id| window_controller::record(*id, cx).is_some())
+            .collect()
     }
 
-    /// Show `targets`, opening the panel or bringing it forward. Does nothing
-    /// for an empty selection.
+    /// Open a window for each of `targets`, bringing forward any that already
+    /// has one. A very large selection gets a single summary window instead.
     pub fn show(&mut self, targets: Vec<FileTarget>, cx: &mut App) -> Result<(), String> {
-        if targets.is_empty() {
+        self.opened
+            .retain(|info| window_controller::record(info.id, cx).is_some());
+        if targets.len() > MOST_SEPARATE_WINDOWS {
+            return self.show_subject(targets, cx);
+        }
+        for target in targets {
+            self.show_subject(vec![target], cx)?;
+        }
+        Ok(())
+    }
+
+    fn show_subject(&mut self, subject: Vec<FileTarget>, cx: &mut App) -> Result<(), String> {
+        if let Some(info) = self
+            .opened
+            .iter()
+            .find(|info| same_targets(&info.subject, &subject))
+        {
+            window_controller::activate(info.id, cx);
             return Ok(());
         }
-        self.follow(targets, cx);
-        if let Some(id) = self.open_window(cx) {
-            window_controller::activate(id, cx);
-            return Ok(());
-        }
-        let request = WindowRequest::new(
-            WindowRole::Panel,
-            panel_title(&self.targets),
-            Bounds::centered(None, size(px(320.), px(400.)), cx),
-        )
-        .parent(self.owner);
+        let offset = px(CASCADE * self.opened.len() as f32);
+        let mut bounds = Bounds::centered(None, size(px(320.), px(400.)), cx);
+        bounds.origin += point(offset, offset);
+        let request =
+            WindowRequest::new(WindowRole::Panel, panel_title(&subject), bounds).parent(self.owner);
+        let provider = self.app.provider.clone();
+        let targets = subject.clone();
         // `FileInfoView` draws its own panel frame, so it is the whole window.
-        let info_view = self.info_view.clone();
-        let opened = window_controller::open(request, cx, move |_, _, _| info_view);
+        let opened = window_controller::open(request, cx, move |_, _, cx| {
+            cx.new(|cx| {
+                let mut view = FileInfoView::new(provider, Rc::new(StandardTypes), cx);
+                view.set_targets(targets, cx);
+                view
+            })
+        });
         match opened {
             Ok((id, _)) => {
-                self.panel = Some(id);
+                self.opened.push(OpenedInfo { subject, id });
                 Ok(())
             }
             Err(error) => Err(format!("{error:#}")),
         }
-    }
-
-    /// Take in a new selection. An empty one keeps the last targets.
-    pub fn follow(&mut self, targets: Vec<FileTarget>, cx: &mut App) {
-        if targets.is_empty() || same_targets(&targets, &self.targets) {
-            return;
-        }
-        self.targets = targets.clone();
-        if let Some(id) = self.open_window(cx) {
-            window_controller::set_title(id, panel_title(&targets), cx);
-        }
-        self.info_view
-            .update(cx, |info, cx| info.set_targets(targets, cx));
     }
 }
 
