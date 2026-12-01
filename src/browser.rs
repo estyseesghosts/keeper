@@ -152,6 +152,7 @@ impl KeeperBrowser {
         FileBrowserViewOptions::new()
             .allows_multiple(true)
             .accepts_drops(true)
+            .preserve_list_column_widths(true)
             .on_rename(move |_location, id, name, cx| {
                 let Some(path) = app.provider.resolve(id) else {
                     reporter.status("That item can\u{2019}t be renamed.", cx);
