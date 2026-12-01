@@ -112,3 +112,16 @@ HIG-09, whose icon size may differ from Keeper's default.
 Expanded Open and Save panels, Get Info, Preferences, toolbar customization,
 menus and tooltips need input driving. Capture each before the task that
 changes it.
+
+## Drag and drop verification
+
+Task 3 release validation is in Silvestris `aa91e1f`. Headless transfer tests
+exercise a real same-volume move and refuse missing sources, invalid receiving
+folders, and mixed batches containing items already at the destination. The
+Windows test also covers canonical path spellings for same-volume, same-folder,
+and self-drop checks. A live transfer across distinct volumes remains unverified.
+
+Silvestris `712265e` uses the visible-item index for icon drop outlines. This
+removes a scan of the listing during feedback redraw. The 30,000-item timing
+comparison, provider-aware hover validation, and manual icon placement remain
+open.
