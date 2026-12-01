@@ -136,6 +136,23 @@ path bar hidden.
     match the active ones, so either the window kept activation or the inactive
     state is not drawn (Task 8).
 
+## Get Info and panels (Task 14, Task 12)
+
+*   [ ] Get Info compared against the three HIG-09 `vm-screenshots/get-info`
+    captures. Before: bare General list, bold `▾` text headers, redundant Name
+    row, no header, 320 px window. Silvestris `c923ac7` adds the icon/name/
+    size/modified header, gray disclosure triangles with `Title:` headings,
+    hairline-separated sections, right-aligned labels, Where, exact byte
+    count and a collapsed Sharing & Permissions section. Keeper `980eb60`
+    opens it 266 px wide (measured); the 340 px height is estimated. Omitted
+    because nothing backs them: Spotlight Comments, Label, Stationery pad,
+    Locked, Name & Extension, Open with, More Info. A rendering inside a
+    running Keeper is still needed to confirm.
+*   [x] Silvestris-rendered Open panel (columns) against
+    `sl-archive/dialogs/dialogs--open-panel.png`: toolbar, sidebar, column
+    browser and button row match closely. The selection band is a Silvestris
+    design (Panther-style File/Kind/Size rows), not a 10.6 element.
+
 ## Not captured
 
 Expanded Open and Save panels, Get Info, Preferences, toolbar customization,
