@@ -112,6 +112,14 @@ impl KeeperSearch {
         if !self.searching {
             return None;
         }
+        let hit = match event {
+            FileSearchViewEvent::Reveal(hit) | FileSearchViewEvent::Missing(hit) => hit,
+            _ => return None,
+        };
+        let search = self.view.read(cx).search().read(cx);
+        if !search.hits().iter().any(|current| current.path == hit.path) {
+            return None;
+        }
         match event {
             FileSearchViewEvent::Reveal(hit) => {
                 self.leave(cx);

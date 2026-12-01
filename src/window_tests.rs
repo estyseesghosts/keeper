@@ -466,6 +466,14 @@ fn a_late_search_reveal_cannot_undo_navigation() {
         let view = window.search().view.read(cx);
         view.search().read(cx).hits()[0].clone()
     });
+    fixture.search_for("no-match");
+    fixture.update(|window, cx| {
+        window.search().view.update(cx, |_, cx| {
+            cx.emit(FileSearchViewEvent::Reveal(hit.clone()));
+        });
+    });
+    assert!(fixture.searching());
+    assert_eq!(fixture.search_text(), "no-match");
     fixture.navigate(child.clone());
     fixture.update(|window, cx| {
         window.search().view.update(cx, |_, cx| {
