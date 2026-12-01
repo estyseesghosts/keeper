@@ -428,6 +428,14 @@ fn item(fixture: &Fixture, path: &std::path::Path) -> SourceDragItem {
 }
 
 #[test]
+fn the_search_shortcut_focuses_the_toolbar_field() {
+    let mut fixture = Fixture::new("search-shortcut");
+    fixture.keys("secondary-alt-f n");
+    assert_eq!(fixture.search_text(), "n");
+    assert!(fixture.searching());
+}
+
+#[test]
 fn clearing_search_restores_the_browser_selection_and_keeps_search_focused() {
     let mut fixture = Fixture::new("search-clear");
     fixture.select(fixture.root.join("child"));

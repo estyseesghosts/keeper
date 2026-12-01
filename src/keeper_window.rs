@@ -357,6 +357,25 @@ impl KeeperWindow {
         menus::install(&registry, app, cx);
         Self::register_get_info(&registry, cx);
         Self::register_view_commands(&registry, app, cx);
+        let search_focus = gpui::Focusable::focus_handle(search.field.read(cx), cx);
+        let window_handle = window.window_handle();
+        registry
+            .update(cx, |registry, cx| {
+                registry.register(
+                    CommandDescriptor::action(crate::commands::FOCUS_SEARCH, "Focus Search")
+                        .shortcut("secondary-alt-f"),
+                    move |_, _, cx| {
+                        let search_focus = search_focus.clone();
+                        cx.defer(move |cx| {
+                            let _ = window_handle.update(cx, |_, window, cx| {
+                                window.focus(&search_focus, cx);
+                            });
+                        });
+                    },
+                    cx,
+                )
+            })
+            .expect("search focus command registers once");
         menus::bind_shortcuts(&registry, cx);
         Self::load_places(app, &reporter, cx);
         let content_focus = browser.view.read(cx).content_focus_handle(cx);

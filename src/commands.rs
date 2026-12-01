@@ -17,3 +17,5 @@ pub const TOGGLE_SIDEBAR: &str = "keeper.toggle-sidebar";
 pub const TOGGLE_PATH_BAR: &str = "keeper.toggle-path-bar";
 /// Customize the toolbar.
 pub const CUSTOMIZE_TOOLBAR: &str = "keeper.customize-toolbar";
+/// Focus the toolbar search field.
+pub const FOCUS_SEARCH: &str = "keeper.focus-search";
