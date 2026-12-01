@@ -12,6 +12,7 @@ use std::rc::Rc;
 use gpui::AnyWindowHandle;
 use gpui::App;
 use gpui::AppContext;
+use gpui::Context;
 use gpui::Entity;
 use gpui::Subscription;
 use gpui::Window;
@@ -59,7 +60,11 @@ impl KeeperBrowser {
         let model = cx.new(|cx| FileBrowserModel::new(provider, location, cx));
         let owner = window.window_handle();
         let options = Self::view_options(app.clone(), reporter.clone(), owner);
-        let view = cx.new(|cx| FileBrowserView::new(model.clone(), options, window, cx));
+        let view = cx.new(|cx| {
+            let mut view = FileBrowserView::new(model.clone(), options, window, cx);
+            Self::show_default_list_columns(&mut view, cx);
+            view
+        });
         let registry = cx.new(|_| CommandRegistry::default());
         let transient_layer = cx.new(|cx| TransientLayer::new(window, cx));
         let location_entry = cx.new(|cx| {
@@ -254,6 +259,16 @@ impl KeeperBrowser {
         }
     }
 
+    fn show_default_list_columns(view: &mut FileBrowserView, cx: &mut Context<FileBrowserView>) {
+        let mut settings = view.settings().clone();
+        for column in &mut settings.columns {
+            if matches!(column.id.as_str(), "size" | "kind") {
+                column.visible = true;
+            }
+        }
+        view.apply_settings(settings, cx);
+    }
+
     /// Capture the browser's current state for restoration. Host-owned fields
     /// (sidebar width) are added by the window before storing.
     #[must_use]
@@ -266,6 +281,9 @@ impl KeeperBrowser {
     pub fn apply_descriptor(&mut self, descriptor: &BrowserDescriptor, cx: &mut App) {
         self.view.update(cx, |view, cx| {
             descriptor.apply(view, cx);
+            if descriptor.columns.is_empty() {
+                Self::show_default_list_columns(view, cx);
+            }
         });
     }
 }

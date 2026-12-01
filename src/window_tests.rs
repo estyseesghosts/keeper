@@ -363,6 +363,18 @@ fn view_commands_toggle_the_path_bar_and_sidebar() {
 }
 
 #[test]
+fn list_view_shows_finder_attribute_columns_by_default() {
+    let mut fixture = Fixture::new("list-columns");
+    fixture.dispatch(silvestris::file_browser::commands::VIEW_LIST);
+    let mut cx = fixture.visual();
+    let modified = cx.debug_bounds("table-header-modified").expect("date column");
+    let size = cx.debug_bounds("table-header-size").expect("size column");
+    let kind = cx.debug_bounds("table-header-kind").expect("kind column");
+    assert!(modified.left() < size.left());
+    assert!(size.left() < kind.left());
+}
+
+#[test]
 fn path_bar_is_above_the_status_strip_and_hides_during_search() {
     let mut fixture = Fixture::new("path-layout");
     fixture.dispatch(crate::commands::TOGGLE_PATH_BAR);

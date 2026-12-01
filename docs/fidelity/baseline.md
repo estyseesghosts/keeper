@@ -106,7 +106,11 @@ path bar hidden.
 *   [ ] The title has no folder proxy icon (Task 8, needs a decision).
 *   [ ] The sidebar's drive and place artwork differs from Finder's (Task 10).
 *   [ ] Icon columns are widely spaced (Task 11).
-*   [ ] List view has no Size column in the default window (Task 11).
+*   [x] The baseline list view hid Size and Kind (Task 11). Keeper now shows
+    both by default, matching the order in the HIG-09 Documents list capture
+    (`vm-screenshots/sl-archive/finder/finder--view-list--documents--crop.png`).
+    Explicit saved column settings still take precedence. Column geometry
+    remains open for visual comparison.
 *   [ ] Columns view with a folder selected is not captured, so further columns
     and dividers are unchecked (Task 11).
 *   [ ] The baseline bottom bar was too tall and its text too large (Task 13).
