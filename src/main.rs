@@ -23,6 +23,7 @@ mod restoration;
 mod search;
 mod sidebar;
 mod status;
+mod status_ledger;
 mod toolbar;
 #[cfg(test)]
 mod window_tests;

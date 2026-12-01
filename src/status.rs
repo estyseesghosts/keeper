@@ -2,7 +2,6 @@
 //! operations whose failures this window should show.
 
 use std::cell::RefCell;
-use std::collections::HashSet;
 use std::rc::Rc;
 
 use gpui::AnyWindowHandle;
@@ -18,19 +17,20 @@ use silvestris::operations::OperationStatus;
 use crate::app::KeeperApp;
 use crate::keeper_window::KeeperWindow;
 use crate::operations;
+use crate::status_ledger::StatusLedger;
 
 /// One window's reporting channel. Clones share the same window.
 #[derive(Clone)]
 pub struct Reporter {
     window: WeakEntity<KeeperWindow>,
-    submitted: Rc<RefCell<HashSet<OperationId>>>,
+    ledger: Rc<RefCell<StatusLedger<OperationId>>>,
 }
 
 impl Reporter {
     pub fn new(window: WeakEntity<KeeperWindow>) -> Self {
         Self {
             window,
-            submitted: Rc::default(),
+            ledger: Rc::default(),
         }
     }
 
@@ -38,6 +38,7 @@ impl Reporter {
     /// while the window is updating and lands after pending navigation events.
     pub fn status(&self, message: impl Into<SharedString>, cx: &mut App) {
         let message = message.into();
+        self.ledger.borrow_mut().message_shown();
         let window = self.window.clone();
         cx.defer(move |cx| {
             // Failure means the window closed; there is nobody to tell.
@@ -56,7 +57,7 @@ impl Reporter {
     ) -> bool {
         match operations::submit(app, request, owner, cx) {
             Some(id) => {
-                self.submitted.borrow_mut().insert(id);
+                self.ledger.borrow_mut().submitted(id);
                 true
             }
             None => {
@@ -66,17 +67,19 @@ impl Reporter {
         }
     }
 
-    /// Tell the window how an operation it submitted ended. Success clears any
-    /// older message; operations from other windows are ignored.
+    /// Tell the window how an operation it submitted ended. Success clears
+    /// messages older than the operation; operations from other windows are
+    /// ignored.
     pub fn finished(&self, id: OperationId, report: &OperationReport, cx: &mut App) {
-        if !self.submitted.borrow_mut().remove(&id) {
+        let Some(finished) = self.ledger.borrow_mut().finished(id) else {
             return;
-        }
+        };
         match failure_summary(report) {
             Some(message) => {
                 eprintln!("keeper: {message}");
                 self.status(message, cx);
             }
+            None if finished.has_newer_message => {}
             None => {
                 let window = self.window.clone();
                 cx.defer(move |cx| {
