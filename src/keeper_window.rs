@@ -923,6 +923,7 @@ impl KeeperWindow {
             toolbar::items(self.search.field()),
         )
         .display_mode(ToolbarDisplayMode::IconOnly)
+        .edge_inset(crate::toolbar::EDGE_INSET)
         .autosave(Rc::new(self.app.toolbars()), toolbar::KEY)
     }
 }

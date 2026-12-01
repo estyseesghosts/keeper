@@ -17,6 +17,15 @@ use silvestris_controls::text_field::TextField;
 /// The key the toolbar's arrangement is saved under.
 pub const KEY: &str = "keeper-toolbar";
 
+// Sampled from the 10.6 Finder captures in HIG-09
+// (`vm-screenshots/finder.png` and the Finder Home image).
+const NAVIGATION_SEGMENT_WIDTH: f32 = 27.0;
+const VIEW_SEGMENT_WIDTH: f32 = 28.0;
+const SEARCH_WIDTH: f32 = 227.0;
+
+/// Space the Finder leaves at both ends of its toolbar.
+pub const EDGE_INSET: f32 = 8.0;
+
 /// The items a user may rearrange or remove, in their default order.
 #[must_use]
 pub fn customizable_items() -> Vec<ToolbarItem> {
@@ -50,7 +59,8 @@ pub fn customizable_items() -> Vec<ToolbarItem> {
         None::<&str>,
         // Each segment runs its command; there is nothing else to do.
         |_, _, _| {},
-    );
+    )
+    .width(VIEW_SEGMENT_WIDTH);
     // Finder joins Back and Forward into one two-segment control.
     let navigation = ToolbarItem::segmented(
         "navigation",
@@ -66,7 +76,8 @@ pub fn customizable_items() -> Vec<ToolbarItem> {
         ],
         None::<&str>,
         |_, _, _| {},
-    );
+    )
+    .width(NAVIGATION_SEGMENT_WIDTH);
     let action = ToolbarItem::pop_down(
         "action",
         "Action",
@@ -89,7 +100,7 @@ pub fn customizable_items() -> Vec<ToolbarItem> {
 pub fn items(search: Entity<TextField>) -> Vec<ToolbarItem> {
     let mut items = customizable_items();
     items.push(ToolbarItem::flexible_space("flexible-space"));
-    items.push(ToolbarItem::search("search", "Search", search));
+    items.push(ToolbarItem::search("search", "Search", search).width(SEARCH_WIDTH));
     items
 }
 
