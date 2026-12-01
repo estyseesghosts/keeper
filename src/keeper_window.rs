@@ -778,9 +778,18 @@ impl KeeperWindow {
                 self.record_content_descriptor(cx);
                 cx.notify();
             }
-            FileBrowserViewEvent::ContextMenu { target, position } => {
-                let several = self.browser.view.read(cx).targets(cx).len() > 1;
-                let entries = context_menu_entries(target.is_some(), several);
+            FileBrowserViewEvent::ContextMenu { position, .. }
+            | FileBrowserViewEvent::SelectionContextMenu { position } => {
+                let several = matches!(event, FileBrowserViewEvent::SelectionContextMenu { .. });
+                let on_item = several
+                    || matches!(
+                        event,
+                        FileBrowserViewEvent::ContextMenu {
+                            target: Some(_),
+                            ..
+                        }
+                    );
+                let entries = context_menu_entries(on_item, several);
                 self.pending_menu = Some((entries, *position));
                 cx.notify();
             }

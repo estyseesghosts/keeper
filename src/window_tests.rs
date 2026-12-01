@@ -1,6 +1,7 @@
 //! Interaction tests: a real Keeper window, driven by clicks and keys through
 //! GPUI's dispatch path.
 
+use std::cell::Cell;
 use std::fs;
 use std::path::PathBuf;
 use std::rc::Rc;
@@ -10,6 +11,7 @@ use gpui::TestAppContext;
 use gpui::VisualTestContext;
 use gpui::WindowHandle;
 use silvestris::core::command::CommandId;
+use silvestris::file_browser::FileBrowserViewEvent;
 use silvestris::file_browser::FileProvider;
 use silvestris::file_browser::FileSearchViewEvent;
 use silvestris::file_browser::FileViewMode;
@@ -368,6 +370,35 @@ fn right_click_shows_a_menu_whose_commands_run() {
     // "New Folder" is the first entry of the background menu.
     fixture.keys("down enter");
     fixture.wait_for(|root| fs::read_dir(root).expect("fixture folder").count() == 3);
+}
+
+#[test]
+fn right_click_on_a_selected_row_targets_the_group() {
+    let mut fixture = Fixture::new("context-selection");
+    fixture.click("segment-view-list");
+    fixture.update(|window, cx| {
+        let controller = window.browser().model.read(cx).controller();
+        controller.update(cx, |controller, _| controller.select_all());
+    });
+    assert_eq!(fixture.selection().len(), 2);
+    let received = Rc::new(Cell::new(false));
+    let _subscription = fixture.update(|window, cx| {
+        let received = received.clone();
+        cx.subscribe(&window.browser().view, move |_, _, event, _| {
+            if matches!(event, FileBrowserViewEvent::SelectionContextMenu { .. }) {
+                received.set(true);
+            }
+        })
+    });
+    let id = fixture.id_of(&fixture.root.join("note.txt"));
+    let selector = format!("table-row-{id}").leak();
+    let mut cx = fixture.visual();
+    let position = cx.debug_bounds(selector).expect("file row").center();
+    cx.simulate_mouse_down(position, gpui::MouseButton::Right, Modifiers::default());
+    cx.simulate_mouse_up(position, gpui::MouseButton::Right, Modifiers::default());
+    fixture.draw();
+    assert!(received.get());
+    assert_eq!(fixture.selection().len(), 2);
 }
 
 #[test]
