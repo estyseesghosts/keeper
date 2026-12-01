@@ -221,7 +221,12 @@ impl KeeperSidebar {
                 DropPayload::Items(SourceDragItem::Items(drag)) => {
                     let copy = *operation == DragOperation::Copy;
                     let ids = drag.ids(cx);
-                    Some(self.drop_items(&ids, target, copy, cx))
+                    let action = self.drop_items(&ids, target, copy, cx);
+                    if matches!(action, SidebarAction::Refused(_)) {
+                        // The drag image returns to its source.
+                        drag.reject();
+                    }
+                    Some(action)
                 }
                 // Host files are not accepted.
                 DropPayload::Files(_) => None,
