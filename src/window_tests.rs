@@ -363,15 +363,22 @@ fn view_commands_toggle_the_path_bar_and_sidebar() {
 }
 
 #[test]
-fn list_view_shows_finder_attribute_columns_by_default() {
+fn list_view_uses_measured_finder_attribute_columns() {
     let mut fixture = Fixture::new("list-columns");
     fixture.dispatch(silvestris::file_browser::commands::VIEW_LIST);
+    fixture
+        .visual()
+        .simulate_resize(gpui::size(gpui::px(900.0), gpui::px(570.0)));
+    fixture.draw();
     let mut cx = fixture.visual();
+    let name = cx.debug_bounds("table-header-name").expect("name column");
     let modified = cx.debug_bounds("table-header-modified").expect("date column");
     let size = cx.debug_bounds("table-header-size").expect("size column");
     let kind = cx.debug_bounds("table-header-kind").expect("kind column");
-    assert!(modified.left() < size.left());
-    assert!(size.left() < kind.left());
+    assert_eq!(modified.left() - name.left(), gpui::px(300.0));
+    assert_eq!(size.left() - modified.left(), gpui::px(181.0));
+    assert_eq!(kind.left() - size.left(), gpui::px(97.0));
+    assert!(kind.size.width > gpui::px(0.0));
 }
 
 #[test]

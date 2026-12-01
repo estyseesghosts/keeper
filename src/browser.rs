@@ -261,10 +261,17 @@ impl KeeperBrowser {
 
     fn show_default_list_columns(view: &mut FileBrowserView, cx: &mut Context<FileBrowserView>) {
         let mut settings = view.settings().clone();
+        // Header divider spacing from the Snow Leopard Documents list capture.
+        // The table fills the rest of the viewport with the final column.
         for column in &mut settings.columns {
-            if matches!(column.id.as_str(), "size" | "kind") {
-                column.visible = true;
-            }
+            column.width = match column.id.as_str() {
+                "name" => 300.0,
+                "modified" => 181.0,
+                "size" => 97.0,
+                "kind" => 115.0,
+                _ => continue,
+            };
+            column.visible = true;
         }
         view.apply_settings(settings, cx);
     }

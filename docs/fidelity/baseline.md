@@ -109,8 +109,13 @@ path bar hidden.
 *   [x] The baseline list view hid Size and Kind (Task 11). Keeper now shows
     both by default, matching the order in the HIG-09 Documents list capture
     (`vm-screenshots/sl-archive/finder/finder--view-list--documents--crop.png`).
-    Explicit saved column settings still take precedence. Column geometry
-    remains open for visual comparison.
+    At 100%, the crop (SHA-256
+    `1564567e1cebd5549e4ba5f23b9d7c635fe688924d21fc8e77232a14a1a3ae07`)
+    places the header dividers at x=212, 512, 693, 790 and 905 (sampled at y=75).
+    Keeper uses the measured widths of 300, 181, 97 and 115 px as defaults,
+    with Kind filling the remaining viewport. Explicit saved column settings
+    still take precedence. Narrow-width behavior and native visual comparison
+    remain open.
 *   [ ] Columns view with a folder selected is not captured, so further columns
     and dividers are unchecked (Task 11).
 *   [ ] The baseline bottom bar was too tall and its text too large (Task 13).
