@@ -847,7 +847,7 @@ impl Render for KeeperWindow {
             WindowFrame::new(self.title.clone())
                 .role(WindowRole::Document)
                 .toolbar(toolbar, height)
-                .bottom_bar(bottom)
+                .status_bar(bottom, cx)
                 .child(
                     div()
                         .size_full()
