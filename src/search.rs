@@ -109,6 +109,9 @@ impl KeeperSearch {
         cx: &mut App,
     ) -> Option<&'static str> {
         const GONE: &str = "That item is no longer available.";
+        if !self.searching {
+            return None;
+        }
         match event {
             FileSearchViewEvent::Reveal(hit) => {
                 self.leave(cx);

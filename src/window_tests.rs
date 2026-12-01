@@ -11,6 +11,7 @@ use gpui::VisualTestContext;
 use gpui::WindowHandle;
 use silvestris::core::command::CommandId;
 use silvestris::file_browser::FileProvider;
+use silvestris::file_browser::FileSearchViewEvent;
 use silvestris::file_browser::FileViewMode;
 use silvestris::file_browser::SearchScope;
 use silvestris::test_support;
@@ -448,6 +449,31 @@ fn navigating_leaves_search() {
     fixture.navigate(child);
     assert!(!fixture.searching());
     assert_eq!(fixture.search_text(), "");
+}
+
+#[test]
+fn a_late_search_reveal_cannot_undo_navigation() {
+    let mut fixture = Fixture::new("late-search-reveal");
+    let child = fixture.root.join("child");
+    fixture.search_for("note");
+    fixture.until("a hit", |fixture| {
+        fixture.read(|window, cx| {
+            let view = window.search().view.read(cx);
+            !view.search().read(cx).hits().is_empty()
+        })
+    });
+    let hit = fixture.read(|window, cx| {
+        let view = window.search().view.read(cx);
+        view.search().read(cx).hits()[0].clone()
+    });
+    fixture.navigate(child.clone());
+    fixture.update(|window, cx| {
+        window.search().view.update(cx, |_, cx| {
+            cx.emit(FileSearchViewEvent::Reveal(hit));
+        });
+    });
+    assert_eq!(fixture.location(), Some(child));
+    assert!(!fixture.searching());
 }
 
 #[test]
