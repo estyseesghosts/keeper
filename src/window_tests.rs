@@ -363,6 +363,25 @@ fn view_commands_toggle_the_path_bar_and_sidebar() {
 }
 
 #[test]
+fn path_bar_is_above_the_status_strip_and_hides_during_search() {
+    let mut fixture = Fixture::new("path-layout");
+    fixture.dispatch(crate::commands::TOGGLE_PATH_BAR);
+    let mut cx = fixture.visual();
+    let path = cx.debug_bounds("path-control").expect("path bar");
+    let status = cx.debug_bounds("keeper-status").expect("item count");
+    assert!(path.bottom() <= status.top());
+
+    fixture.search_for("note");
+    assert!(fixture.searching());
+    assert!(fixture.visual().debug_bounds("path-control").is_none());
+    fixture.keys("secondary-a backspace");
+    assert!(fixture.visual().debug_bounds("path-control").is_some());
+
+    fixture.dispatch(crate::commands::TOGGLE_PATH_BAR);
+    assert!(fixture.visual().debug_bounds("path-control").is_none());
+}
+
+#[test]
 fn right_click_shows_a_menu_whose_commands_run() {
     let mut fixture = Fixture::new("context");
     fixture.click("segment-view-list");

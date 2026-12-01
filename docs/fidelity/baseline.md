@@ -80,6 +80,14 @@ The icon-view rows use
 `vm-screenshots/sl-archive/finder/finder--view-icon--documents--crop.png` in
 HIG-09, whose icon size may differ from Keeper's default.
 
+The HIG-09 icon Documents crop above (SHA-256
+`ab91ce764ef495fc9e2a5cd4d8877976d156e32f90721fdfffcf6cdb04ccf58d`)
+places the status hairline at y=558 and the bottom edge at y=581 (inclusive).
+The window spans x=20–919. Dark status text pixels span approximately
+x=379–561 and y=565–575, centered over the whole window. The slider track spans
+x=818–895 at y=570, leaving 24 px to the right window edge. The crop has the
+path bar hidden.
+
 ## Discrepancy checklist
 
 *   [x] Action shows a grid of squares, not a gear (Task 6). Redrawn in
@@ -106,8 +114,11 @@ HIG-09, whose icon size may differ from Keeper's default.
     supplies the centered layout and uses the theme's status text role (11 px
     in Aqua). The full value is available as a help tag and accessibility
     label. Headless layout checks cover centering, truncation, and the
-    trailing control at narrow widths. Visual comparison of the text
-    baseline, path divider, and active and inactive states remains open.
+    trailing control at narrow widths. Silvestris `9b38f6c` reserves 23 px
+    at the trailing edge in Aqua, including the resize grip's hit region.
+    Silvestris `b8c5b45` enables keyboard focus and activation of the path
+    crumbs. Visual comparison of the text baseline, path divider, and active
+    and inactive states remains open.
 *   [ ] Inactive appearance is unverified: the inactive capture's traffic lights
     match the active ones, so either the window kept activation or the inactive
     state is not drawn (Task 8).
