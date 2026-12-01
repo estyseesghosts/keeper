@@ -428,8 +428,10 @@ fn item(fixture: &Fixture, path: &std::path::Path) -> SourceDragItem {
 }
 
 #[test]
-fn clearing_the_search_field_returns_to_the_browser() {
+fn clearing_search_restores_the_browser_selection_and_keeps_search_focused() {
     let mut fixture = Fixture::new("search-clear");
+    fixture.select(fixture.root.join("child"));
+    assert_eq!(fixture.selection(), ["child"]);
     fixture.search_for("note");
     assert!(fixture.searching());
     fixture.keys("secondary-a backspace");
@@ -439,6 +441,10 @@ fn clearing_the_search_field_returns_to_the_browser() {
         view.search().read(cx).hits().len()
     });
     assert_eq!(hits, 0);
+    assert_eq!(fixture.selection(), ["child"]);
+    fixture.keys("n");
+    assert_eq!(fixture.search_text(), "n");
+    assert!(fixture.searching());
 }
 
 #[test]
