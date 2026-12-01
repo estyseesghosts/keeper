@@ -2,8 +2,7 @@
 //!
 //! Each window is a `WindowRole::Panel` owned by its originating Keeper window
 //! and stays on the items it was opened for, whatever is selected later. The
-//! window controller's title ("<name> Info") names it in the Window menu; the
-//! frame `FileInfoView` draws is always titled "Info".
+//! window title ("<name> Info") appears in both the frame and the Window menu.
 
 use std::rc::Rc;
 
@@ -91,14 +90,16 @@ impl InfoWindows {
         let offset = px(CASCADE * self.opened.len() as f32);
         let mut bounds = Bounds::centered(None, size(px(320.), px(400.)), cx);
         bounds.origin += point(offset, offset);
+        let title = panel_title(&subject);
         let request =
-            WindowRequest::new(WindowRole::Panel, panel_title(&subject), bounds).parent(self.owner);
+            WindowRequest::new(WindowRole::Panel, title.clone(), bounds).parent(self.owner);
         let provider = self.app.provider.clone();
         let targets = subject.clone();
         // `FileInfoView` draws its own panel frame, so it is the whole window.
         let opened = window_controller::open(request, cx, move |_, _, cx| {
             cx.new(|cx| {
-                let mut view = FileInfoView::new(provider, Rc::new(StandardTypes), cx);
+                let mut view =
+                    FileInfoView::with_title(title, provider, Rc::new(StandardTypes), cx);
                 view.set_targets(targets, cx);
                 view
             })
