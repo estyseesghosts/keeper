@@ -89,11 +89,11 @@ HIG-09, whose icon size may differ from Keeper's default.
     segment, a 227 px search field, and an 8 px inset at both toolbar edges.
     These settings use the HIG-09 `vm-screenshots/finder.png` and Finder Home
     captures. The table above records the original baseline estimates.
-*   [ ] The Action gear lacks the downward indicator specified by HIG-09
-    `03-aqua-interface/controls.md`, p. 293 (Tasks 6 and 7). Silvestris branch
-    `popdown-arrow` has the fix at `af4cc51` and uses a 41 px control width from
+*   [x] The Action gear lacks the downward indicator specified by HIG-09
+    `03-aqua-interface/controls.md`, p. 293 (Tasks 6 and 7). Keeper adopts
+    Silvestris `af4cc51`, which uses a 41 px control width from
     a Finder capture. Arrow size and spacing are estimates documented in
-    Silvestris `docs/exceptions.md`. Keeper adoption is pending.
+    Silvestris `docs/exceptions.md`.
 *   [ ] The title has no folder proxy icon (Task 8, needs a decision).
 *   [ ] The sidebar's drive and place artwork differs from Finder's (Task 10).
 *   [ ] Icon columns are widely spaced (Task 11).

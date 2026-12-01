@@ -1,7 +1,7 @@
 # Keeper
 
 A basic Snow Leopard-style file manager built on Silvestris (pinned to
-`d23c9906aaab2558abc301c6dd690dc0140a3096`).
+`af4cc515eb007e6b488eb95a10de80f32beb19c5`).
 
 ## Golden rules
 
