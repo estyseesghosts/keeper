@@ -46,6 +46,11 @@ struct OpenedInfo {
     id: AppWindowId,
 }
 
+/// Width of the 10.6 Get Info window, measured from the HIG-09 captures (266 px).
+const INFO_WIDTH: f32 = 266.;
+/// Estimated height: the real window is as tall as its sections.
+const INFO_HEIGHT: f32 = 340.;
+
 impl InfoWindows {
     /// No windows yet, for the window `owner`.
     pub fn new(app: &Rc<KeeperApp>, owner: AppWindowId) -> Self {
@@ -114,7 +119,7 @@ impl InfoWindows {
             return Ok(());
         }
         let offset = px(CASCADE * self.opened.len() as f32);
-        let mut bounds = Bounds::centered(None, size(px(320.), px(400.)), cx);
+        let mut bounds = Bounds::centered(None, size(px(INFO_WIDTH), px(INFO_HEIGHT)), cx);
         bounds.origin += point(offset, offset);
         let title = panel_title(&subject);
         let request =
