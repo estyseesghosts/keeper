@@ -4783,7 +4783,7 @@ dependencies = [
 [[package]]
 name = "silvestris"
 version = "0.1.3"
-source = "git+https://github.com/estyseesghosts/silvestris.git?rev=14240ca23cbf7808d941df7da2e1b2833eb27d2a#14240ca23cbf7808d941df7da2e1b2833eb27d2a"
+source = "git+https://github.com/estyseesghosts/silvestris.git?rev=f2719b3de352a40f3c79aaebc9680cf95e7470e7#f2719b3de352a40f3c79aaebc9680cf95e7470e7"
 dependencies = [
  "anyhow",
  "gpui",
@@ -4803,7 +4803,7 @@ dependencies = [
 [[package]]
 name = "silvestris-controls"
 version = "0.1.3"
-source = "git+https://github.com/estyseesghosts/silvestris.git?rev=14240ca23cbf7808d941df7da2e1b2833eb27d2a#14240ca23cbf7808d941df7da2e1b2833eb27d2a"
+source = "git+https://github.com/estyseesghosts/silvestris.git?rev=f2719b3de352a40f3c79aaebc9680cf95e7470e7#f2719b3de352a40f3c79aaebc9680cf95e7470e7"
 dependencies = [
  "gpui",
  "silvestris-core",
@@ -4813,7 +4813,7 @@ dependencies = [
 [[package]]
 name = "silvestris-core"
 version = "0.1.3"
-source = "git+https://github.com/estyseesghosts/silvestris.git?rev=14240ca23cbf7808d941df7da2e1b2833eb27d2a#14240ca23cbf7808d941df7da2e1b2833eb27d2a"
+source = "git+https://github.com/estyseesghosts/silvestris.git?rev=f2719b3de352a40f3c79aaebc9680cf95e7470e7#f2719b3de352a40f3c79aaebc9680cf95e7470e7"
 dependencies = [
  "serde",
  "serde_json",
@@ -4822,7 +4822,7 @@ dependencies = [
 [[package]]
 name = "silvestris-document-panels"
 version = "0.1.3"
-source = "git+https://github.com/estyseesghosts/silvestris.git?rev=14240ca23cbf7808d941df7da2e1b2833eb27d2a#14240ca23cbf7808d941df7da2e1b2833eb27d2a"
+source = "git+https://github.com/estyseesghosts/silvestris.git?rev=f2719b3de352a40f3c79aaebc9680cf95e7470e7#f2719b3de352a40f3c79aaebc9680cf95e7470e7"
 dependencies = [
  "gpui",
  "silvestris-documents",
@@ -4832,7 +4832,7 @@ dependencies = [
 [[package]]
 name = "silvestris-documents"
 version = "0.1.3"
-source = "git+https://github.com/estyseesghosts/silvestris.git?rev=14240ca23cbf7808d941df7da2e1b2833eb27d2a#14240ca23cbf7808d941df7da2e1b2833eb27d2a"
+source = "git+https://github.com/estyseesghosts/silvestris.git?rev=f2719b3de352a40f3c79aaebc9680cf95e7470e7#f2719b3de352a40f3c79aaebc9680cf95e7470e7"
 dependencies = [
  "gpui",
  "silvestris-core",
@@ -4843,7 +4843,7 @@ dependencies = [
 [[package]]
 name = "silvestris-files"
 version = "0.1.3"
-source = "git+https://github.com/estyseesghosts/silvestris.git?rev=14240ca23cbf7808d941df7da2e1b2833eb27d2a#14240ca23cbf7808d941df7da2e1b2833eb27d2a"
+source = "git+https://github.com/estyseesghosts/silvestris.git?rev=f2719b3de352a40f3c79aaebc9680cf95e7470e7#f2719b3de352a40f3c79aaebc9680cf95e7470e7"
 dependencies = [
  "anyhow",
  "gpui",
@@ -4862,12 +4862,12 @@ dependencies = [
 [[package]]
 name = "silvestris-fonts"
 version = "0.1.3"
-source = "git+https://github.com/estyseesghosts/silvestris.git?rev=14240ca23cbf7808d941df7da2e1b2833eb27d2a#14240ca23cbf7808d941df7da2e1b2833eb27d2a"
+source = "git+https://github.com/estyseesghosts/silvestris.git?rev=f2719b3de352a40f3c79aaebc9680cf95e7470e7#f2719b3de352a40f3c79aaebc9680cf95e7470e7"
 
 [[package]]
 name = "silvestris-preferences"
 version = "0.1.3"
-source = "git+https://github.com/estyseesghosts/silvestris.git?rev=14240ca23cbf7808d941df7da2e1b2833eb27d2a#14240ca23cbf7808d941df7da2e1b2833eb27d2a"
+source = "git+https://github.com/estyseesghosts/silvestris.git?rev=f2719b3de352a40f3c79aaebc9680cf95e7470e7#f2719b3de352a40f3c79aaebc9680cf95e7470e7"
 dependencies = [
  "anyhow",
  "gpui",
@@ -4881,7 +4881,7 @@ dependencies = [
 [[package]]
 name = "silvestris-runtime"
 version = "0.1.3"
-source = "git+https://github.com/estyseesghosts/silvestris.git?rev=14240ca23cbf7808d941df7da2e1b2833eb27d2a#14240ca23cbf7808d941df7da2e1b2833eb27d2a"
+source = "git+https://github.com/estyseesghosts/silvestris.git?rev=f2719b3de352a40f3c79aaebc9680cf95e7470e7#f2719b3de352a40f3c79aaebc9680cf95e7470e7"
 dependencies = [
  "anyhow",
  "gpui",
@@ -4899,7 +4899,7 @@ dependencies = [
 [[package]]
 name = "silvestris-tiling"
 version = "0.1.3"
-source = "git+https://github.com/estyseesghosts/silvestris.git?rev=14240ca23cbf7808d941df7da2e1b2833eb27d2a#14240ca23cbf7808d941df7da2e1b2833eb27d2a"
+source = "git+https://github.com/estyseesghosts/silvestris.git?rev=f2719b3de352a40f3c79aaebc9680cf95e7470e7#f2719b3de352a40f3c79aaebc9680cf95e7470e7"
 dependencies = [
  "gpui",
  "serde_json",
@@ -4914,7 +4914,7 @@ dependencies = [
 [[package]]
 name = "silvestris-tiling-model"
 version = "0.1.3"
-source = "git+https://github.com/estyseesghosts/silvestris.git?rev=14240ca23cbf7808d941df7da2e1b2833eb27d2a#14240ca23cbf7808d941df7da2e1b2833eb27d2a"
+source = "git+https://github.com/estyseesghosts/silvestris.git?rev=f2719b3de352a40f3c79aaebc9680cf95e7470e7#f2719b3de352a40f3c79aaebc9680cf95e7470e7"
 dependencies = [
  "serde",
  "serde_json",
@@ -4924,7 +4924,7 @@ dependencies = [
 [[package]]
 name = "silvestris-views"
 version = "0.1.3"
-source = "git+https://github.com/estyseesghosts/silvestris.git?rev=14240ca23cbf7808d941df7da2e1b2833eb27d2a#14240ca23cbf7808d941df7da2e1b2833eb27d2a"
+source = "git+https://github.com/estyseesghosts/silvestris.git?rev=f2719b3de352a40f3c79aaebc9680cf95e7470e7#f2719b3de352a40f3c79aaebc9680cf95e7470e7"
 dependencies = [
  "gpui",
  "serde",
@@ -4936,7 +4936,7 @@ dependencies = [
 [[package]]
 name = "silvestris-windows"
 version = "0.1.3"
-source = "git+https://github.com/estyseesghosts/silvestris.git?rev=14240ca23cbf7808d941df7da2e1b2833eb27d2a#14240ca23cbf7808d941df7da2e1b2833eb27d2a"
+source = "git+https://github.com/estyseesghosts/silvestris.git?rev=f2719b3de352a40f3c79aaebc9680cf95e7470e7#f2719b3de352a40f3c79aaebc9680cf95e7470e7"
 dependencies = [
  "anyhow",
  "gpui",
@@ -4955,7 +4955,7 @@ dependencies = [
 [[package]]
 name = "silvestris-workflow"
 version = "0.1.3"
-source = "git+https://github.com/estyseesghosts/silvestris.git?rev=14240ca23cbf7808d941df7da2e1b2833eb27d2a#14240ca23cbf7808d941df7da2e1b2833eb27d2a"
+source = "git+https://github.com/estyseesghosts/silvestris.git?rev=f2719b3de352a40f3c79aaebc9680cf95e7470e7#f2719b3de352a40f3c79aaebc9680cf95e7470e7"
 dependencies = [
  "gpui",
  "silvestris-controls",
