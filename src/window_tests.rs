@@ -585,6 +585,29 @@ fn the_window_title_follows_the_folder() {
 }
 
 #[test]
+fn replacement_status_gets_a_full_display_interval() {
+    let mut fixture = Fixture::new("status-expiry");
+    fixture.update(|window, cx| window.set_status("First operation failed.".into(), cx));
+    fixture.until("the first status", |fixture| fixture.status().is_some());
+    fixture
+        .visual()
+        .executor()
+        .advance_clock(std::time::Duration::from_secs(8));
+    fixture.update(|window, cx| window.set_status("Second operation failed.".into(), cx));
+    fixture
+        .visual()
+        .executor()
+        .advance_clock(std::time::Duration::from_secs(3));
+    fixture.draw();
+    assert_eq!(
+        fixture.status().as_deref(),
+        Some("Second operation failed.")
+    );
+
+    fixture.until("the status to clear", |fixture| fixture.status().is_none());
+}
+
+#[test]
 fn duplicating_selects_the_new_item() {
     let mut fixture = Fixture::new("duplicate");
     fixture.click("segment-view-list");

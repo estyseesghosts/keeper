@@ -5,6 +5,7 @@ use std::fmt;
 use std::path::Path;
 use std::path::PathBuf;
 use std::rc::Rc;
+use std::time::Duration;
 
 use gpui::div;
 use gpui::px;
@@ -21,6 +22,7 @@ use gpui::Render;
 use gpui::SharedString;
 use gpui::Styled;
 use gpui::Subscription;
+use gpui::Task;
 use gpui::Window;
 use silvestris::chrome::WindowFrame;
 use silvestris::command::CommandRegistry;
@@ -79,6 +81,9 @@ const KEEPER_SHELL_GEOMETRY: ShellGeometry = ShellGeometry {
 
 /// Width of the status bar's icon size slider, estimated from the Finder.
 const SLIDER_WIDTH: f32 = 80.0;
+
+/// How long recoverable feedback occupies the status slot.
+const STATUS_DURATION: Duration = Duration::from_secs(10);
 
 /// Initial size of a normal Keeper window.
 const INITIAL_SIZE: (f32, f32) = (820.0, 520.0);
@@ -275,6 +280,7 @@ pub struct KeeperWindow {
     title: SharedString,
     /// A recoverable failure, shown in place of the item count.
     status_message: Option<SharedString>,
+    status_expiry: Option<Task<()>>,
     /// The restoration content last handed to the window controller.
     recorded_content: Option<serde_json::Value>,
     /// Pending context-menu entries and position, set by the `ContextMenu`
@@ -394,7 +400,7 @@ impl KeeperWindow {
             }),
             cx.subscribe_in(&search.view, window, |this, _, event, _, cx| {
                 if let Some(message) = this.search.route_event(event, cx) {
-                    this.status_message = Some(message.into());
+                    this.set_status(message.into(), cx);
                 }
                 cx.notify();
             }),
@@ -448,6 +454,7 @@ impl KeeperWindow {
             reporter,
             title,
             status_message: None,
+            status_expiry: None,
             recorded_content: None,
             pending_menu: None,
             context_menu: None,
@@ -503,13 +510,19 @@ impl KeeperWindow {
         .detach();
     }
 
-    /// Show a recoverable failure until the next successful action.
+    /// Temporarily show recoverable feedback in the status slot.
     pub fn set_status(&mut self, message: SharedString, cx: &mut Context<Self>) {
+        self.reporter.message_shown();
         self.status_message = Some(message);
+        self.status_expiry = Some(cx.spawn(async move |this, cx| {
+            cx.background_executor().timer(STATUS_DURATION).await;
+            let _ = this.update(cx, |window, cx| window.clear_status(cx));
+        }));
         cx.notify();
     }
 
     pub fn clear_status(&mut self, cx: &mut Context<Self>) {
+        self.status_expiry = None;
         if self.status_message.take().is_some() {
             cx.notify();
         }
@@ -534,7 +547,7 @@ impl KeeperWindow {
                     menu.update(cx, |menu, cx| menu.dismiss(window, cx, true));
                 }
                 self.search.leave(cx);
-                self.status_message = None;
+                self.clear_status(cx);
                 self.sidebar.sync_selection(location, cx);
                 self.title = self.app.provider.label(location, cx);
                 window_controller::set_title(self.id, self.title.clone(), cx);
@@ -570,12 +583,12 @@ impl KeeperWindow {
     ) {
         match self.sidebar.route_event(event, &self.browser.model, cx) {
             Some(SidebarAction::Navigated) => self.search.leave(cx),
-            Some(SidebarAction::Added) => self.status_message = None,
+            Some(SidebarAction::Added) => self.clear_status(cx),
             Some(SidebarAction::Submit(request)) => {
                 self.reporter
                     .submit(&self.app, request, window.window_handle(), cx);
             }
-            Some(SidebarAction::Refused(reason)) => self.status_message = Some(reason.into()),
+            Some(SidebarAction::Refused(reason)) => self.set_status(reason.into(), cx),
             None => {}
         }
         cx.notify();
@@ -782,7 +795,7 @@ impl KeeperWindow {
                 if text.is_empty() {
                     self.search.stop_search(cx);
                 } else {
-                    self.status_message = None;
+                    self.clear_status(cx);
                     self.search.start_search(&text, cx);
                 }
                 cx.notify();

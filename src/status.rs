@@ -34,11 +34,14 @@ impl Reporter {
         }
     }
 
+    pub fn message_shown(&self) {
+        self.ledger.borrow_mut().message_shown();
+    }
+
     /// Show `message` in the window's status area. Deferred, so it is safe
     /// while the window is updating and lands after pending navigation events.
     pub fn status(&self, message: impl Into<SharedString>, cx: &mut App) {
         let message = message.into();
-        self.ledger.borrow_mut().message_shown();
         let window = self.window.clone();
         cx.defer(move |cx| {
             // Failure means the window closed; there is nobody to tell.
@@ -82,7 +85,12 @@ impl Reporter {
             None if finished.has_newer_message => {}
             None => {
                 let window = self.window.clone();
+                let ledger = self.ledger.clone();
+                let generation = ledger.borrow().generation();
                 cx.defer(move |cx| {
+                    if ledger.borrow().generation() != generation {
+                        return;
+                    }
                     // Failure means the window closed.
                     let _ = window.update(cx, |window, cx| window.clear_status(cx));
                 });

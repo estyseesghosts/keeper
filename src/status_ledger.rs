@@ -28,6 +28,10 @@ impl<K> Default for StatusLedger<K> {
 }
 
 impl<K: Eq + Hash> StatusLedger<K> {
+    pub fn generation(&self) -> u64 {
+        self.messages
+    }
+
     pub fn message_shown(&mut self) {
         self.messages += 1;
     }
