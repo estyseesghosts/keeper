@@ -690,6 +690,42 @@ fn get_info_keeps_its_file_and_closes_with_its_window() {
 }
 
 #[test]
+fn get_info_reuses_a_summary_for_the_same_items_in_a_different_order() {
+    let mut fixture = Fixture::new("info-summary");
+    for index in 0..10 {
+        fs::write(fixture.root.join(format!("item-{index}.txt")), "item").expect("fixture file");
+    }
+    fixture.dispatch(silvestris::file_browser::commands::REFRESH);
+    fixture.until("all items to be listed", |fixture| {
+        fixture.read(|window, cx| {
+            window
+                .browser()
+                .model
+                .read(cx)
+                .controller()
+                .read(cx)
+                .visible_len()
+                == 12
+        })
+    });
+    fixture.update(|window, cx| {
+        let controller = window.browser().model.read(cx).controller();
+        controller.update(cx, |controller, _| controller.select_all());
+    });
+    let (owner, mut targets) =
+        fixture.read(|window, cx| (window.id(), window.browser().view.read(cx).targets(cx)));
+    let mut info = crate::info_window::InfoWindows::new(&fixture.app, owner);
+    fixture.cx.update(|cx| {
+        info.show(targets.clone(), cx).expect("open summary");
+        let opened = info.open_windows(cx);
+        assert_eq!(opened.len(), 1);
+        targets.reverse();
+        info.show(targets, cx).expect("reuse summary");
+        assert_eq!(info.open_windows(cx), opened);
+    });
+}
+
+#[test]
 fn get_info_closes_when_its_file_disappears_from_the_listing() {
     let mut fixture = Fixture::new("info-deleted");
     let note = fixture.root.join("note.txt");

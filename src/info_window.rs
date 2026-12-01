@@ -4,6 +4,7 @@
 //! and stays on the items it was opened for, whatever is selected later. The
 //! window title ("<name> Info") appears in both the frame and the Window menu.
 
+use std::collections::HashSet;
 use std::rc::Rc;
 
 use gpui::point;
@@ -142,10 +143,14 @@ impl InfoWindows {
 /// Whether two selections name the same entries. `FileTarget` has no
 /// `PartialEq`.
 fn same_targets(a: &[FileTarget], b: &[FileTarget]) -> bool {
-    a.len() == b.len()
-        && a.iter()
-            .zip(b)
-            .all(|(x, y)| x.entry.location == y.entry.location)
+    match (a, b) {
+        ([a], [b]) => a.entry.location == b.entry.location,
+        _ if a.len() != b.len() => false,
+        _ => {
+            let locations: HashSet<_> = a.iter().map(|target| &target.entry.location).collect();
+            locations == b.iter().map(|target| &target.entry.location).collect()
+        }
+    }
 }
 
 /// "<name> Info" for one item, "Multiple Items Info" for several.
