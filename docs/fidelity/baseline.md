@@ -82,7 +82,8 @@ HIG-09, whose icon size may differ from Keeper's default.
 
 ## Discrepancy checklist
 
-*   [ ] Action shows a grid of squares, not a gear (Task 6).
+*   [x] Action shows a grid of squares, not a gear (Task 6). Redrawn in
+    Silvestris `f598ef3`; not yet recaptured.
 *   [ ] Navigation, view and search controls are narrow and crowd the left edge
     (Task 7).
 *   [ ] The title has no folder proxy icon (Task 8, needs a decision).
@@ -91,7 +92,8 @@ HIG-09, whose icon size may differ from Keeper's default.
 *   [ ] List view has no Size column in the default window (Task 11).
 *   [ ] Columns view with a folder selected is not captured, so further columns
     and dividers are unchecked (Task 11).
-*   [ ] The bottom bar is too tall and its text too large (Task 13).
+*   [ ] The bottom bar is too tall and its text too large (Task 13). Keeper
+    `9d745ec` uses the 24 px status bar; text size and a recapture remain.
 *   [ ] Inactive appearance is unverified: the inactive capture's traffic lights
     match the active ones, so either the window kept activation or the inactive
     state is not drawn (Task 8).
