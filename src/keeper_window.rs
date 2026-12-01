@@ -401,8 +401,8 @@ impl KeeperWindow {
             cx.subscribe_in(&browser.view, window, |this, _, event, _, cx| {
                 this.browser_view_event(event, cx);
             }),
-            cx.subscribe_in(&browser.model, window, |this, _, event, _, cx| {
-                this.model_event(event, cx);
+            cx.subscribe_in(&browser.model, window, |this, _, event, window, cx| {
+                this.model_event(event, window, cx);
             }),
             cx.observe(&browser.model, |this, _, cx| {
                 this.record_content_descriptor(cx);
@@ -521,9 +521,18 @@ impl KeeperWindow {
         self.status_message.as_ref()
     }
 
-    fn model_event(&mut self, event: &FileBrowserEvent, cx: &mut Context<Self>) {
+    fn model_event(
+        &mut self,
+        event: &FileBrowserEvent,
+        window: &mut Window,
+        cx: &mut Context<Self>,
+    ) {
         match event {
             FileBrowserEvent::LocationChanged { location } => {
+                self.pending_menu = None;
+                if let Some(menu) = self.context_menu.take() {
+                    menu.update(cx, |menu, cx| menu.dismiss(window, cx, true));
+                }
                 self.search.leave(cx);
                 self.status_message = None;
                 self.sidebar.sync_selection(location, cx);
@@ -538,6 +547,13 @@ impl KeeperWindow {
             // Redrawing on other model changes is the observer's job.
             _ => {}
         }
+    }
+
+    #[cfg(test)]
+    pub fn context_menu_open(&self, cx: &App) -> bool {
+        self.context_menu
+            .as_ref()
+            .is_some_and(|menu| menu.read(cx).is_open_in(cx))
     }
 
     fn sidebar_event(

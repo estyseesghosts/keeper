@@ -373,6 +373,16 @@ fn right_click_shows_a_menu_whose_commands_run() {
 }
 
 #[test]
+fn navigation_dismisses_the_context_menu() {
+    let mut fixture = Fixture::new("context-navigation");
+    fixture.click("segment-view-list");
+    fixture.right_click_background();
+    assert!(fixture.read(|window, cx| window.context_menu_open(cx)));
+    fixture.navigate(fixture.root.join("child"));
+    assert!(!fixture.read(|window, cx| window.context_menu_open(cx)));
+}
+
+#[test]
 fn right_click_on_a_selected_row_targets_the_group() {
     let mut fixture = Fixture::new("context-selection");
     fixture.click("segment-view-list");
