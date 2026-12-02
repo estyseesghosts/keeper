@@ -786,7 +786,7 @@ fn get_info_keeps_its_file_and_closes_with_its_window() {
 }
 
 #[test]
-fn get_info_reuses_a_summary_for_the_same_items_in_a_different_order() {
+fn get_info_opens_one_window_per_item_up_to_the_cap_and_reuses_them() {
     let mut fixture = Fixture::new("info-summary");
     for index in 0..10 {
         fs::write(fixture.root.join(format!("item-{index}.txt")), "item").expect("fixture file");
@@ -808,15 +808,15 @@ fn get_info_reuses_a_summary_for_the_same_items_in_a_different_order() {
         let controller = window.browser().model.read(cx).controller();
         controller.update(cx, |controller, _| controller.select_all());
     });
-    let (owner, mut targets) =
+    let (owner, targets) =
         fixture.read(|window, cx| (window.id(), window.browser().view.read(cx).targets(cx)));
     let mut info = crate::info_window::InfoWindows::new(&fixture.app, owner);
     fixture.cx.update(|cx| {
-        info.show(targets.clone(), cx).expect("open summary");
+        let skipped = info.show(targets.clone(), cx).expect("open windows");
         let opened = info.open_windows(cx);
-        assert_eq!(opened.len(), 1);
-        targets.reverse();
-        info.show(targets, cx).expect("reuse summary");
+        assert_eq!(opened.len(), 10, "one window per item, no summary, up to the cap");
+        assert_eq!(skipped, targets.len() - 10);
+        info.show(targets, cx).expect("reuse windows");
         assert_eq!(info.open_windows(cx), opened);
     });
 }

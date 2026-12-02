@@ -4,7 +4,6 @@
 //! and stays on the items it was opened for, whatever is selected later. The
 //! window title ("<name> Info") appears in both the frame and the Window menu.
 
-use std::collections::HashSet;
 use std::rc::Rc;
 
 use gpui::point;
@@ -25,9 +24,9 @@ use silvestris::window_role::WindowRole;
 
 use crate::app::KeeperApp;
 
-/// Beyond this many items, one summary window replaces a window per item.
-/// Estimated.
-const MOST_SEPARATE_WINDOWS: usize = 10;
+/// The most Get Info windows one command opens. Every item has its own
+/// window; a selection larger than this opens the first ones only. Estimated.
+const MOST_WINDOWS: usize = 10;
 
 /// Offset between stacked Info windows, so a new one does not hide the last.
 /// Estimated.
@@ -42,7 +41,7 @@ pub struct InfoWindows {
 }
 
 struct OpenedInfo {
-    subject: Vec<FileTarget>,
+    subject: FileTarget,
     id: AppWindowId,
 }
 
@@ -72,17 +71,15 @@ impl InfoWindows {
     }
 
     /// Open a window for each of `targets`, bringing forward any that already
-    /// has one. A very large selection gets a single summary window instead.
-    pub fn show(&mut self, targets: Vec<FileTarget>, cx: &mut App) -> Result<(), String> {
+    /// has one. Returns how many items beyond [`MOST_WINDOWS`] got no window.
+    pub fn show(&mut self, targets: Vec<FileTarget>, cx: &mut App) -> Result<usize, String> {
         self.opened
             .retain(|info| window_controller::record(info.id, cx).is_some());
-        if targets.len() > MOST_SEPARATE_WINDOWS {
-            return self.show_subject(targets, cx);
+        let skipped = targets.len().saturating_sub(MOST_WINDOWS);
+        for target in targets.into_iter().take(MOST_WINDOWS) {
+            self.show_subject(target, cx)?;
         }
-        for target in targets {
-            self.show_subject(vec![target], cx)?;
-        }
-        Ok(())
+        Ok(skipped)
     }
 
     /// Close windows whose subject disappeared from a complete parent listing.
@@ -96,10 +93,8 @@ impl InfoWindows {
             .opened
             .iter()
             .filter(|info| {
-                info.subject.iter().any(|target| {
-                    &target.parent == model.location()
-                        && controller.index_of(&target.entry.id).is_none()
-                })
+                &info.subject.parent == model.location()
+                    && controller.index_of(&info.subject.entry.id).is_none()
             })
             .map(|info| info.id)
             .collect();
@@ -109,11 +104,11 @@ impl InfoWindows {
         }
     }
 
-    fn show_subject(&mut self, subject: Vec<FileTarget>, cx: &mut App) -> Result<(), String> {
+    fn show_subject(&mut self, subject: FileTarget, cx: &mut App) -> Result<(), String> {
         if let Some(info) = self
             .opened
             .iter()
-            .find(|info| same_targets(&info.subject, &subject))
+            .find(|info| info.subject.entry.location == subject.entry.location)
         {
             window_controller::activate(info.id, cx);
             return Ok(());
@@ -121,11 +116,11 @@ impl InfoWindows {
         let offset = px(CASCADE * self.opened.len() as f32);
         let mut bounds = Bounds::centered(None, size(px(INFO_WIDTH), px(INFO_HEIGHT)), cx);
         bounds.origin += point(offset, offset);
-        let title = panel_title(&subject);
+        let title: SharedString = format!("{} Info", subject.entry.name).into();
         let request =
             WindowRequest::new(WindowRole::Panel, title.clone(), bounds).parent(self.owner);
         let provider = self.app.provider.clone();
-        let targets = subject.clone();
+        let targets = vec![subject.clone()];
         // `FileInfoView` draws its own panel frame, so it is the whole window.
         let opened = window_controller::open(request, cx, move |_, _, cx| {
             cx.new(|cx| {
@@ -142,26 +137,5 @@ impl InfoWindows {
             }
             Err(error) => Err(format!("{error:#}")),
         }
-    }
-}
-
-/// Whether two selections name the same entries. `FileTarget` has no
-/// `PartialEq`.
-fn same_targets(a: &[FileTarget], b: &[FileTarget]) -> bool {
-    match (a, b) {
-        ([a], [b]) => a.entry.location == b.entry.location,
-        _ if a.len() != b.len() => false,
-        _ => {
-            let locations: HashSet<_> = a.iter().map(|target| &target.entry.location).collect();
-            locations == b.iter().map(|target| &target.entry.location).collect()
-        }
-    }
-}
-
-/// "<name> Info" for one item, "Multiple Items Info" for several.
-fn panel_title(targets: &[FileTarget]) -> SharedString {
-    match targets {
-        [only] => format!("{} Info", only.entry.name).into(),
-        _ => "Multiple Items Info".into(),
     }
 }

@@ -597,9 +597,17 @@ impl KeeperWindow {
 
     fn get_info(&mut self, cx: &mut Context<Self>) {
         let targets = self.browser.view.read(cx).targets(cx);
-        if let Err(error) = self.info_windows.show(targets, cx) {
-            eprintln!("keeper: could not open Get Info: {error}");
-            self.set_status("The Info window could not be opened.".into(), cx);
+        match self.info_windows.show(targets, cx) {
+            Ok(0) => {}
+            Ok(skipped) => self.set_status(
+                format!("Get Info opened for the first windows only; {skipped} more were skipped.")
+                    .into(),
+                cx,
+            ),
+            Err(error) => {
+                eprintln!("keeper: could not open Get Info: {error}");
+                self.set_status("The Info window could not be opened.".into(), cx);
+            }
         }
     }
 
