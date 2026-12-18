@@ -267,7 +267,10 @@ impl KeeperBrowser {
         }
     }
 
-    fn show_default_list_columns(view: &mut FileBrowserView, cx: &mut Context<FileBrowserView>) {
+    fn show_default_list_columns(
+        view: &mut FileBrowserView,
+        cx: &mut Context<'_, FileBrowserView>,
+    ) {
         let mut settings = view.settings().clone();
         // Header divider spacing from the Snow Leopard Documents list capture.
         // The table fills the rest of the viewport with the final column.

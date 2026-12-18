@@ -307,7 +307,7 @@ impl KeeperWindow {
         id: AppWindowId,
         app: &Rc<KeeperApp>,
         window: &mut Window,
-        cx: &mut Context<Self>,
+        cx: &mut Context<'_, Self>,
         location: LocationId,
     ) -> Self {
         Self::build(id, app, window, cx, location, InitialState::New)
@@ -318,7 +318,7 @@ impl KeeperWindow {
         id: AppWindowId,
         app: &Rc<KeeperApp>,
         window: &mut Window,
-        cx: &mut Context<Self>,
+        cx: &mut Context<'_, Self>,
         location: LocationId,
         descriptor: BrowserDescriptor,
     ) -> Self {
@@ -330,7 +330,7 @@ impl KeeperWindow {
         id: AppWindowId,
         app: &Rc<KeeperApp>,
         window: &mut Window,
-        cx: &mut Context<Self>,
+        cx: &mut Context<'_, Self>,
         location: LocationId,
         initial: InitialState,
     ) -> Self {
@@ -479,7 +479,7 @@ impl KeeperWindow {
         reporter: &Reporter,
         browser: &KeeperBrowser,
         descriptor: &BrowserDescriptor,
-        cx: &mut Context<Self>,
+        cx: &mut Context<'_, Self>,
     ) {
         let preferred = app.preferences.read(cx).value().default_location.clone();
         let home = app
@@ -512,7 +512,7 @@ impl KeeperWindow {
     }
 
     /// Temporarily show recoverable feedback in the status slot.
-    pub fn set_status(&mut self, message: SharedString, cx: &mut Context<Self>) {
+    pub fn set_status(&mut self, message: SharedString, cx: &mut Context<'_, Self>) {
         self.reporter.message_shown();
         self.status_message = Some(message);
         self.status_expiry = Some(cx.spawn(async move |this, cx| {
@@ -522,7 +522,7 @@ impl KeeperWindow {
         cx.notify();
     }
 
-    pub fn clear_status(&mut self, cx: &mut Context<Self>) {
+    pub fn clear_status(&mut self, cx: &mut Context<'_, Self>) {
         self.status_expiry = None;
         if self.status_message.take().is_some() {
             cx.notify();
@@ -539,7 +539,7 @@ impl KeeperWindow {
         &mut self,
         event: &FileBrowserEvent,
         window: &mut Window,
-        cx: &mut Context<Self>,
+        cx: &mut Context<'_, Self>,
     ) {
         match event {
             FileBrowserEvent::LocationChanged { location } => {
@@ -580,7 +580,7 @@ impl KeeperWindow {
         &mut self,
         event: &SourceListEvent,
         window: &mut Window,
-        cx: &mut Context<Self>,
+        cx: &mut Context<'_, Self>,
     ) {
         match self.sidebar.route_event(event, &self.browser.model, cx) {
             Some(SidebarAction::Navigated) => self.search.leave(cx),
@@ -595,7 +595,7 @@ impl KeeperWindow {
         cx.notify();
     }
 
-    fn get_info(&mut self, cx: &mut Context<Self>) {
+    fn get_info(&mut self, cx: &mut Context<'_, Self>) {
         let targets = self.browser.view.read(cx).targets(cx);
         match self.info_windows.show(targets, cx) {
             Ok(0) => {}
@@ -651,7 +651,7 @@ impl KeeperWindow {
     fn register_view_commands(
         registry: &Entity<CommandRegistry>,
         app: &Rc<KeeperApp>,
-        cx: &mut Context<Self>,
+        cx: &mut Context<'_, Self>,
     ) {
         let sidebar = cx.weak_entity();
         let path_bar = cx.weak_entity();
@@ -694,7 +694,7 @@ impl KeeperWindow {
             .expect("view commands register once");
     }
 
-    fn toggle_sidebar(&mut self, cx: &mut Context<Self>) {
+    fn toggle_sidebar(&mut self, cx: &mut Context<'_, Self>) {
         let mut preference = self.sidebar.preference();
         preference.expanded = !preference.expanded;
         self.sidebar.set_preference(preference, cx);
@@ -703,7 +703,7 @@ impl KeeperWindow {
         cx.notify();
     }
 
-    fn toggle_path_bar(&mut self, cx: &mut Context<Self>) {
+    fn toggle_path_bar(&mut self, cx: &mut Context<'_, Self>) {
         self.browser.view.update(cx, |view, cx| {
             let mut settings = view.settings().clone();
             settings.path_bar = !settings.path_bar;
@@ -716,7 +716,7 @@ impl KeeperWindow {
 
     /// Title the Show/Hide commands after what they will do now, and enable
     /// Get Info only while something is selected.
-    fn publish_view_commands(&self, cx: &mut Context<Self>) {
+    fn publish_view_commands(&self, cx: &mut Context<'_, Self>) {
         let sidebar = if self.sidebar.preference().expanded {
             "Hide Sidebar"
         } else {
@@ -750,7 +750,7 @@ impl KeeperWindow {
         });
     }
 
-    fn register_get_info(registry: &Entity<CommandRegistry>, cx: &mut Context<Self>) {
+    fn register_get_info(registry: &Entity<CommandRegistry>, cx: &mut Context<'_, Self>) {
         let this = cx.weak_entity();
         registry
             .update(cx, |registry, cx| {
@@ -772,7 +772,7 @@ impl KeeperWindow {
     }
 
     /// Load provider places and install them on the sidebar.
-    fn load_places(app: &Rc<KeeperApp>, reporter: &Reporter, cx: &mut Context<Self>) {
+    fn load_places(app: &Rc<KeeperApp>, reporter: &Reporter, cx: &mut Context<'_, Self>) {
         let places = app.provider.places(cx);
         let reporter = reporter.clone();
         cx.spawn(async move |this, cx| match places.await {
@@ -796,7 +796,7 @@ impl KeeperWindow {
         &mut self,
         field: &Entity<TextField>,
         event: &TextFieldEvent,
-        cx: &mut Context<Self>,
+        cx: &mut Context<'_, Self>,
     ) {
         match event {
             TextFieldEvent::Changed => {
@@ -815,7 +815,7 @@ impl KeeperWindow {
 
     /// Track the selection, and remember a context-menu request for the next
     /// render.
-    fn browser_view_event(&mut self, event: &FileBrowserViewEvent, cx: &mut Context<Self>) {
+    fn browser_view_event(&mut self, event: &FileBrowserViewEvent, cx: &mut Context<'_, Self>) {
         match event {
             FileBrowserViewEvent::SelectionChanged => {
                 self.publish_view_commands(cx);
@@ -868,7 +868,7 @@ impl KeeperWindow {
 }
 
 impl Render for KeeperWindow {
-    fn render(&mut self, window: &mut Window, cx: &mut Context<Self>) -> impl IntoElement {
+    fn render(&mut self, window: &mut Window, cx: &mut Context<'_, Self>) -> impl IntoElement {
         let view_mode = self.browser.model.read(cx).view();
 
         // Open a pending context menu, if any.
@@ -938,7 +938,7 @@ impl Render for KeeperWindow {
 
 impl KeeperWindow {
     /// Search results show their own count, so only messages appear while searching.
-    fn bottom_bar(&self, view_mode: FileViewMode, cx: &mut Context<Self>) -> Div {
+    fn bottom_bar(&self, view_mode: FileViewMode, cx: &mut Context<'_, Self>) -> Div {
         let searching = self.search.is_searching();
         let status = self
             .status_message

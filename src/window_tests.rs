@@ -168,7 +168,7 @@ impl Fixture {
 
     fn update<R>(
         &mut self,
-        update: impl FnOnce(&mut KeeperWindow, &mut gpui::Context<KeeperWindow>) -> R,
+        update: impl FnOnce(&mut KeeperWindow, &mut gpui::Context<'_, KeeperWindow>) -> R,
     ) -> R {
         let result = self
             .window

@@ -2,7 +2,7 @@
 //!
 //! Each window is a `WindowRole::Panel` owned by its originating Keeper window
 //! and stays on the items it was opened for, whatever is selected later. The
-//! window title ("<name> Info") appears in both the frame and the Window menu.
+//! window title ("`<name>` Info") appears in both the frame and the Window menu.
 
 use std::rc::Rc;
 

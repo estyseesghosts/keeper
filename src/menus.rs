@@ -53,7 +53,8 @@ pub fn publish_native(registry: &Entity<CommandRegistry>, cx: &mut App) {
 /// handlers on a window's command registry.
 ///
 /// Standard commands (About, Preferences, Hide, Quit, Minimize, Zoom, Bring
-/// All to Front, window list) are installed through [`StandardMenus`] so their
+/// All to Front, window list) are installed through
+/// [`standard_menus::StandardMenus`] so their
 /// labels, shortcuts and handlers come from one place. Keeper-specific
 /// commands that need no window (new window, preferences) are registered
 /// here; `KeeperWindow` registers the ones that act on it.

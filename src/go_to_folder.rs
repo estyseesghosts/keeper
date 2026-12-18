@@ -45,7 +45,7 @@ impl GoToFolder {
         &mut self,
         event: &LocationEntryEvent,
         window: &mut Window,
-        cx: &mut Context<Self>,
+        cx: &mut Context<'_, Self>,
     ) {
         match event {
             // The browser navigates; the sheet only has to leave.
@@ -63,19 +63,19 @@ impl GoToFolder {
         }
     }
 
-    fn redraw(&self, window: &mut Window, cx: &mut Context<Self>) {
+    fn redraw(&self, window: &mut Window, cx: &mut Context<'_, Self>) {
         cx.notify();
         window.refresh();
     }
 
-    fn close(&mut self, result: ModalResult, window: &mut Window, cx: &mut Context<Self>) {
+    fn close(&mut self, result: ModalResult, window: &mut Window, cx: &mut Context<'_, Self>) {
         self.entry.update(cx, |entry, cx| entry.finish(window, cx));
         sheet::dismiss(self.session.clone(), result, window, cx);
     }
 }
 
 impl Render for GoToFolder {
-    fn render(&mut self, _: &mut Window, cx: &mut Context<Self>) -> impl IntoElement {
+    fn render(&mut self, _: &mut Window, cx: &mut Context<'_, Self>) -> impl IntoElement {
         let editor = self.entry.read(cx).editor();
         let submit = editor.clone();
         let this = cx.weak_entity();
