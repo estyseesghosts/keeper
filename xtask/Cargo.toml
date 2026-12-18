@@ -1,0 +1,10 @@
+[package]
+name = "xtask"
+version = "0.1.0"
+edition = "2021"
+rust-version = "1.98"
+publish = false
+description = "Repository quality gates: `cargo xtask check`."
+
+[lints]
+workspace = true

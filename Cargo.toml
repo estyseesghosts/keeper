@@ -1,3 +1,16 @@
+[workspace]
+resolver = "2"
+members = ["xtask"]
+
+[workspace.lints.rust]
+unsafe_code = "deny"
+unsafe_op_in_unsafe_fn = "deny"
+unused_must_use = "deny"
+rust_2018_idioms = { level = "warn", priority = -1 }
+
+[workspace.lints.clippy]
+all = { level = "deny", priority = -1 }
+
 [package]
 name = "keeper"
 version = "0.1.0"
@@ -5,6 +18,9 @@ edition = "2021"
 rust-version = "1.98"
 publish = false
 description = "A basic Snow Leopard-style file manager built on Silvestris."
+
+[lints]
+workspace = true
 
 [dependencies]
 silvestris = { git = "https://github.com/estyseesghosts/silvestris.git", rev = "47160066f7c4856cebe420598b22784cfa0b3af8", default-features = false, features = [

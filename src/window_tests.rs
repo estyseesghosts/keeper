@@ -814,7 +814,11 @@ fn get_info_opens_one_window_per_item_up_to_the_cap_and_reuses_them() {
     fixture.cx.update(|cx| {
         let skipped = info.show(targets.clone(), cx).expect("open windows");
         let opened = info.open_windows(cx);
-        assert_eq!(opened.len(), 10, "one window per item, no summary, up to the cap");
+        assert_eq!(
+            opened.len(),
+            10,
+            "one window per item, no summary, up to the cap"
+        );
         assert_eq!(skipped, targets.len() - 10);
         info.show(targets, cx).expect("reuse windows");
         assert_eq!(info.open_windows(cx), opened);

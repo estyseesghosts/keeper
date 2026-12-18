@@ -22,7 +22,8 @@ Rust code follows:
 
 Key conventions applied here:
 
-- Single application crate; no workspace, no shared library crates yet.
+- The application is one crate at the workspace root, with a tooling-only
+  `xtask` member; no shared library crates yet.
 - Silvestris pinned to the audited revision in `Cargo.toml`; no unbounded
   branches, no vendored or forked Silvestris.
 - Feature set is narrow and intentional:
@@ -46,6 +47,17 @@ Key conventions applied here:
 keeper/
 ├── Cargo.toml
 ├── AGENTS.md
+├── xtask/
+│   ├── Cargo.toml
+│   └── src/
+│       ├── main.rs
+│       ├── cli.rs
+│       ├── cargo.rs
+│       ├── commands.rs
+│       ├── commands/
+│       │   └── cargo_gates.rs
+│       ├── project.rs
+│       └── error.rs
 └── src/
     ├── main.rs
     ├── app.rs
