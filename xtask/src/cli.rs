@@ -12,13 +12,16 @@ const USAGE: &str = "\
 usage: cargo xtask <command>
 
 commands:
-  fmt     Check formatting with rustfmt
-  clippy  Lint the workspace with clippy, warnings denied
-  test    Run the workspace test suite
-  doc     Build the workspace documentation, warnings denied
-  check   Fast gate: fmt then clippy
-  ci      Full gate: check then test
-  help    Print this message";
+  fmt       Check formatting with rustfmt
+  style     Style-guide rules that rustfmt and clippy cannot express
+  clippy    Lint the workspace with clippy, warnings denied
+  deps      Check dependencies with cargo deny (when deny.toml exists)
+  features  Fail if the Silvestris feature tree enables documents, workflow or tiling
+  test      Run the workspace test suite
+  doc       Build the workspace documentation, warnings denied
+  check     Fast gate: fmt, style, clippy, deps
+  ci        Full gate: check then test
+  help      Print this message";
 
 /// A gate function: one quality check run against one project.
 type Gate = fn(&Project) -> Result<(), TaskError>;
@@ -28,13 +31,19 @@ type Gate = fn(&Project) -> Result<(), TaskError>;
 enum Task {
     /// Check formatting.
     Fmt,
+    /// Run the style rules.
+    Style,
     /// Lint with clippy.
     Clippy,
+    /// Check dependencies with cargo deny.
+    Deps,
+    /// Check the Silvestris feature tree.
+    Features,
     /// Run tests.
     Test,
     /// Build documentation.
     Doc,
-    /// Fast gate: fmt and clippy.
+    /// Fast gate: fmt, style, clippy and deps.
     Check,
     /// Full gate: check and test.
     Ci,
@@ -47,7 +56,10 @@ impl Task {
     fn parse(name: &str) -> Option<Self> {
         match name {
             "fmt" => Some(Self::Fmt),
+            "style" => Some(Self::Style),
             "clippy" => Some(Self::Clippy),
+            "deps" => Some(Self::Deps),
+            "features" => Some(Self::Features),
             "test" => Some(Self::Test),
             "doc" => Some(Self::Doc),
             "check" => Some(Self::Check),
@@ -59,20 +71,33 @@ impl Task {
 
     /// The gate functions this task runs, in order.
     fn gates(self) -> Vec<Gate> {
+        let check: [Gate; 4] = [
+            commands::fmt,
+            commands::style,
+            commands::clippy,
+            commands::deps,
+        ];
         match self {
             Self::Fmt => vec![commands::fmt],
+            Self::Style => vec![commands::style],
             Self::Clippy => vec![commands::clippy],
+            Self::Deps => vec![commands::deps],
+            Self::Features => vec![commands::features],
             Self::Test => vec![commands::test],
             Self::Doc => vec![commands::doc],
-            Self::Check => vec![commands::fmt, commands::clippy],
-            Self::Ci => vec![commands::fmt, commands::clippy, commands::test],
+            Self::Check => check.to_vec(),
+            Self::Ci => {
+                let mut gates = check.to_vec();
+                gates.push(commands::test);
+                gates
+            }
             Self::Help => Vec::new(),
         }
     }
 }
 
 /// Runs one command line, turning the outcome into an exit code.
-pub fn run(args: impl IntoIterator<Item = String>) -> ExitCode {
+pub(crate) fn run(args: impl IntoIterator<Item = String>) -> ExitCode {
     match dispatch(args) {
         Ok(()) => ExitCode::SUCCESS,
         Err(error) => {
@@ -125,12 +150,28 @@ mod tests {
     }
 
     #[test]
-    fn check_runs_fmt_before_clippy() {
+    fn check_runs_fmt_style_clippy_then_deps() {
         let gates = Task::Check.gates();
-        let fmt: Gate = commands::fmt;
-        let clippy: Gate = commands::clippy;
-        assert_eq!(gates.len(), 2, "check is exactly fmt and clippy for now");
-        assert!(std::ptr::fn_addr_eq(gates[0], fmt), "fmt runs first");
-        assert!(std::ptr::fn_addr_eq(gates[1], clippy), "clippy runs second");
+        let expected: [Gate; 4] = [
+            commands::fmt,
+            commands::style,
+            commands::clippy,
+            commands::deps,
+        ];
+        assert_eq!(gates.len(), expected.len(), "check is exactly four gates");
+        for (index, gate) in expected.into_iter().enumerate() {
+            assert!(
+                std::ptr::fn_addr_eq(gates[index], gate),
+                "gate {index} runs in the documented order"
+            );
+        }
+    }
+
+    #[test]
+    fn ci_is_check_then_test() {
+        let gates = Task::Ci.gates();
+        let test: Gate = commands::test;
+        assert_eq!(gates.len(), 5, "ci is check plus test");
+        assert!(std::ptr::fn_addr_eq(gates[4], test), "test runs last");
     }
 }

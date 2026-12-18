@@ -1,4 +1,6 @@
 //! Keeper: a basic Snow Leopard-style file manager built on Silvestris.
+// xtask-allow-file(non-leaf-module): the crate root is the entry point; the
+// module list, the open-request handlers and `main` stay together by design.
 
 use gpui::App;
 use silvestris::host;

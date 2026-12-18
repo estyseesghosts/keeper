@@ -42,7 +42,7 @@ use crate::status;
 use crate::status::Reporter;
 
 /// One window's browser.
-pub struct KeeperBrowser {
+pub(crate) struct KeeperBrowser {
     pub model: Entity<FileBrowserModel>,
     pub view: Entity<FileBrowserView>,
     pub registry: Entity<CommandRegistry>,
@@ -51,7 +51,7 @@ pub struct KeeperBrowser {
 
 impl KeeperBrowser {
     /// Show `location` in a new browser that reports to `reporter`.
-    pub fn new(
+    pub(crate) fn new(
         app: &Rc<KeeperApp>,
         reporter: &Reporter,
         window: &mut Window,
@@ -113,7 +113,7 @@ impl KeeperBrowser {
                     reporter.status(error.to_string(), cx);
                 }
                 FileBrowserViewEvent::Activated(targets) => {
-                    Self::activate_targets(&app, &reporter, targets.clone(), model.clone(), cx);
+                    Self::activate_targets(&app, &reporter, targets.clone(), &model, cx);
                 }
                 // Selection, navigation and menus are the window's concern.
                 _ => {}
@@ -127,7 +127,7 @@ impl KeeperBrowser {
             move |_, event, cx| {
                 if let OperationQueueEvent::Finished { id, report } = event {
                     // Failure means the window closed during the operation.
-                    let _ = view.update(cx, |view, cx| view.apply_report(report, cx));
+                    let _unused = view.update(cx, |view, cx| view.apply_report(report, cx));
                     reporter.finished(*id, report, cx);
                 }
             }
@@ -198,7 +198,7 @@ impl KeeperBrowser {
             let reporter = reporter.clone();
             let model = model.clone();
             move |targets, _window, cx| {
-                Self::activate_targets(&app, &reporter, targets, model.clone(), cx);
+                Self::activate_targets(&app, &reporter, targets, &model, cx);
             }
         });
         options = options.reveal({
@@ -222,7 +222,7 @@ impl KeeperBrowser {
         app: &Rc<KeeperApp>,
         reporter: &Reporter,
         targets: Vec<FileTarget>,
-        model: Entity<FileBrowserModel>,
+        model: &Entity<FileBrowserModel>,
         cx: &mut App,
     ) {
         let single = targets.len() == 1;
@@ -290,13 +290,13 @@ impl KeeperBrowser {
     /// Capture the browser's current state for restoration. Host-owned fields
     /// (sidebar width) are added by the window before storing.
     #[must_use]
-    pub fn capture_descriptor(&self, cx: &App) -> Option<BrowserDescriptor> {
+    pub(crate) fn capture_descriptor(&self, cx: &App) -> Option<BrowserDescriptor> {
         BrowserDescriptor::capture(self.view.read(cx), cx)
     }
 
     /// Apply a restored descriptor to the already-opened view. The location
     /// must already have been resolved by the caller.
-    pub fn apply_descriptor(&mut self, descriptor: &BrowserDescriptor, cx: &mut App) {
+    pub(crate) fn apply_descriptor(&mut self, descriptor: &BrowserDescriptor, cx: &mut App) {
         self.view.update(cx, |view, cx| {
             descriptor.apply(view, cx);
             if descriptor.columns.is_empty() {

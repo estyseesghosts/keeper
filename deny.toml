@@ -1,0 +1,66 @@
+# Dependency policy for Keeper.
+#
+# Keeper builds on Silvestris and GPUI, both pinned to git revisions, so the
+# graph is large and mostly out of this repository's control. The policy is
+# conservative: advisories and sources are hard gates, licenses are checked
+# against a known-good allowlist, and version duplication is only a warning.
+
+[graph]
+# Check the graph across every feature, not just the default build.
+all-features = true
+
+[advisories]
+ignore = []
+
+[licenses]
+allow = [
+    "MIT",
+    "Apache-2.0",
+    "BSD-3-Clause",
+    "BSD-2-Clause",
+    "ISC",
+    "Zlib",
+    "Unicode-3.0",
+    "Unicode-DFS-2016",
+    "MPL-2.0",
+    # tiny-keccak (via const-random) is public-domain-equivalent.
+    "CC0-1.0",
+]
+confidence-threshold = 0.8
+exceptions = []
+# The workspace crate is unpublished, so it has no license field to check.
+# The Silvestris crates are a pinned git dependency whose manifests carry no
+# license metadata; their repository terms are out of this project's control.
+[licenses.private]
+ignore = true
+# The pinned Silvestris checkout has no license metadata in its manifests,
+# so there is nothing to check there.
+ignore-sources = [
+    "https://github.com/estyseesghosts/silvestris.git",
+]
+
+[bans]
+# Duplicate crate versions are common in a graph pinned to two large git
+# repositories; warn so they stay visible without blocking every build.
+multiple-versions = "warn"
+wildcards = "deny"
+# Git dependencies carry no version requirement at all, so the pinned
+# Silvestris and GPUI checkouts would otherwise count as wildcards. Only
+# path and git dependencies of this private crate are exempt; a wildcard
+# version requirement on a registry crate is still denied.
+allow-wildcard-paths = true
+highlight = "all"
+
+[sources]
+unknown-registry = "deny"
+unknown-git = "deny"
+# The only git sources allowed: the pinned upstreams Keeper builds on, plus
+# the zed-industries sub-forks their manifests name.
+allow-git = [
+    "https://github.com/estyseesghosts/silvestris.git",
+    "https://github.com/zed-industries/zed",
+    "https://github.com/gfx-rs/wgpu",
+    "https://github.com/zed-industries/font-kit",
+    "https://github.com/zed-industries/oo7",
+    "https://github.com/zed-industries/xim-rs.git",
+]

@@ -31,7 +31,7 @@ pub(crate) const KIND: &str = "keeper.browser";
 /// window. This is called once from `main.rs` at app startup.
 ///
 /// Returns `true` if at least one window was restored.
-pub fn register_and_restore(app: &Rc<KeeperApp>, cx: &mut App) -> bool {
+pub(crate) fn register_and_restore(app: &Rc<KeeperApp>, cx: &mut App) -> bool {
     restoration::set_path(app.restoration_path.clone(), cx);
 
     let app_clone = app.clone();
@@ -87,7 +87,7 @@ fn restore_window(app: &Rc<KeeperApp>, snapshot: &WindowSnapshot, cx: &mut App) 
 
 /// Persist all open windows' content descriptors and frames before shutdown.
 /// Called once from `main.rs` on app quit.
-pub fn persist_windows(cx: &mut App) {
+pub(crate) fn persist_windows(cx: &mut App) {
     // Frames are persisted by Silvestris automatically. Content descriptors
     // are captured by each window on state changes. Persist the restoration
     // file here.
@@ -98,7 +98,7 @@ pub fn persist_windows(cx: &mut App) {
 
 /// Bring the frontmost Keeper window forward, or open a new one if none
 /// exist. Used for `OpenRequest::Activate`.
-pub fn activate_or_open(app: &Rc<KeeperApp>, cx: &mut App) {
+pub(crate) fn activate_or_open(app: &Rc<KeeperApp>, cx: &mut App) {
     match window_controller::frontmost(Some(WindowRole::Document), cx) {
         Some(id) => {
             window_controller::activate(id, cx);

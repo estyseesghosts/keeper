@@ -22,7 +22,7 @@ use crate::persistence::{preferences_path, KeeperPreferences, PreferencesToolbar
 
 /// The single owner of every service shared across Keeper windows.
 #[derive(Clone)]
-pub struct KeeperApp {
+pub(crate) struct KeeperApp {
     /// Standard filesystem provider, shared by every window's browser model.
     pub provider: Rc<StdFsProvider>,
     /// Operation queue. Outlives every window so in-flight operations survive
@@ -42,7 +42,7 @@ pub struct KeeperApp {
 
 impl KeeperApp {
     /// Create the shared services at startup.
-    pub fn new(cx: &mut App) -> Self {
+    pub(crate) fn new(cx: &mut App) -> Self {
         Self::open(
             preferences_path(),
             crate::persistence::restoration_path(),
@@ -52,7 +52,7 @@ impl KeeperApp {
 
     /// Create the shared services, keeping preferences and the restoration
     /// snapshot at the given paths.
-    pub fn open(preferences_path: PathBuf, restoration_path: PathBuf, cx: &mut App) -> Self {
+    pub(crate) fn open(preferences_path: PathBuf, restoration_path: PathBuf, cx: &mut App) -> Self {
         let provider = Rc::new(StdFsProvider::new());
         let queue = cx.new(|_| OperationQueue::new());
         let presenter = cx.new(|cx| OperationPresenter::new(queue.clone(), cx));
@@ -73,7 +73,7 @@ impl KeeperApp {
     }
 
     /// The persistent toolbar store, backed by the preferences document.
-    pub fn toolbars(&self) -> PreferencesToolbars {
+    pub(crate) fn toolbars(&self) -> PreferencesToolbars {
         PreferencesToolbars::new(self.preferences.clone())
     }
 }

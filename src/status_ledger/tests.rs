@@ -6,7 +6,7 @@ fn an_older_message_may_be_cleared() {
     ledger.message_shown();
     ledger.submitted(1);
     assert_eq!(
-        ledger.finished(1),
+        ledger.finished(&1),
         Some(Finished {
             has_newer_message: false
         })
@@ -20,7 +20,7 @@ fn a_newer_message_survives_an_earlier_operation() {
     ledger.submitted(2);
     ledger.message_shown();
     assert_eq!(
-        ledger.finished(1),
+        ledger.finished(&1),
         Some(Finished {
             has_newer_message: true
         })
@@ -30,8 +30,8 @@ fn a_newer_message_survives_an_earlier_operation() {
 #[test]
 fn unknown_and_repeated_operations_are_ignored() {
     let mut ledger = StatusLedger::default();
-    assert_eq!(ledger.finished(1), None);
+    assert_eq!(ledger.finished(&1), None);
     ledger.submitted(1);
-    ledger.finished(1);
-    assert_eq!(ledger.finished(1), None);
+    ledger.finished(&1);
+    assert_eq!(ledger.finished(&1), None);
 }

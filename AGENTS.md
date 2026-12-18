@@ -41,6 +41,23 @@ Key conventions applied here:
 - Name leaf modules after their primary user-defined item (e.g.
   `keeper_window.rs` owns `KeeperWindow`).
 
+## Quality gates
+
+- `cargo xtask check` runs every fast gate: `fmt`, `style`, `clippy`, `deps`.
+- `cargo xtask ci` runs `check` and then `test`.
+- `cargo xtask doc` builds the documentation with rustdoc warnings denied.
+- `cargo xtask features` fails if the Silvestris feature tree enables
+  `documents`, `workflow` or `tiling`.
+- A rule that cannot be followed at one site is suppressed with a comment,
+  never by weakening the rule:
+
+  ```rust
+  // xtask-allow(<rule-name>): <why this site is an exception>
+  ```
+
+  `xtask-allow-file(<rule-name>): <reason>` covers the whole file. The reason
+  is required; a malformed comment is itself reported.
+
 ## Source layout
 
 ```
@@ -55,7 +72,28 @@ keeper/
 │       ├── cargo.rs
 │       ├── commands.rs
 │       ├── commands/
-│       │   └── cargo_gates.rs
+│       │   ├── cargo_gates.rs
+│       │   ├── features.rs
+│       │   └── style_gate.rs
+│       ├── style.rs
+│       ├── style/
+│       │   ├── check.rs
+│       │   ├── rule.rs
+│       │   ├── rules.rs
+│       │   ├── rules/
+│       │   │   ├── bool_parameter.rs
+│       │   │   ├── catch_unwind.rs
+│       │   │   ├── glob_import.rs
+│       │   │   ├── non_leaf_module.rs
+│       │   │   ├── rustfmt_skip_reason.rs
+│       │   │   ├── silvestris_features.rs
+│       │   │   ├── tuple_struct.rs
+│       │   │   ├── unstable_feature.rs
+│       │   │   ├── use_granularity.rs
+│       │   │   └── visitor.rs
+│       │   ├── scope.rs
+│       │   ├── source_file.rs
+│       │   └── violation.rs
 │       ├── project.rs
 │       └── error.rs
 └── src/

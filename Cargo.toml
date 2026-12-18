@@ -6,10 +6,40 @@ members = ["xtask"]
 unsafe_code = "deny"
 unsafe_op_in_unsafe_fn = "deny"
 unused_must_use = "deny"
+missing_debug_implementations = "warn"
+elided_lifetimes_in_paths = "warn"
+unreachable_pub = "warn"
+let_underscore_drop = "warn"
 rust_2018_idioms = { level = "warn", priority = -1 }
 
 [workspace.lints.clippy]
 all = { level = "deny", priority = -1 }
+wildcard_imports = "warn"
+undocumented_unsafe_blocks = "warn"
+allow_attributes_without_reason = "warn"
+exhaustive_enums = "warn"
+exhaustive_structs = "warn"
+must_use_candidate = "warn"
+return_self_not_must_use = "warn"
+missing_errors_doc = "warn"
+missing_panics_doc = "warn"
+needless_pass_by_value = "warn"
+ptr_arg = "warn"
+borrowed_box = "warn"
+ref_option = "warn"
+items_after_statements = "warn"
+redundant_else = "warn"
+manual_let_else = "warn"
+unwrap_used = "warn"
+dbg_macro = "deny"
+todo = "deny"
+unimplemented = "deny"
+
+[workspace.lints.rustdoc]
+broken_intra_doc_links = "deny"
+private_intra_doc_links = "deny"
+unescaped_backticks = "warn"
+bare_urls = "warn"
 
 [package]
 name = "keeper"

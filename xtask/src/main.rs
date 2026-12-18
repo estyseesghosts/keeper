@@ -8,6 +8,7 @@ mod cli;
 mod commands;
 mod error;
 mod project;
+mod style;
 
 use std::process::ExitCode;
 

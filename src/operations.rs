@@ -15,7 +15,7 @@ use crate::app::KeeperApp;
 
 /// Queue `request`, so that conflict sheets appear over `owner`. Returns
 /// `None` when the provider cannot perform file operations.
-pub fn submit(
+pub(crate) fn submit(
     app: &KeeperApp,
     request: OperationRequest,
     owner: AnyWindowHandle,

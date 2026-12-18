@@ -28,11 +28,11 @@ use crate::preferences;
 
 /// The key context command shortcuts apply in. It matches the window's
 /// `CommandScope`.
-pub const KEY_CONTEXT: &str = "Keeper";
+pub(crate) const KEY_CONTEXT: &str = "Keeper";
 
 /// Bind the shortcuts of every command in `registry`. Windows register the
 /// same command ids, so binding again replaces rather than accumulates.
-pub fn bind_shortcuts(registry: &Entity<CommandRegistry>, cx: &mut App) {
+pub(crate) fn bind_shortcuts(registry: &Entity<CommandRegistry>, cx: &mut App) {
     if let Err(error) = command::apply_bindings(registry, &[KEY_CONTEXT], cx) {
         eprintln!("keeper: could not bind command shortcuts: {error}");
     }
@@ -40,7 +40,7 @@ pub fn bind_shortcuts(registry: &Entity<CommandRegistry>, cx: &mut App) {
 
 /// Show the active window's commands in the global menu bar. Only macOS has
 /// one; other platforms get no menu row inside the window.
-pub fn publish_native(registry: &Entity<CommandRegistry>, cx: &mut App) {
+pub(crate) fn publish_native(registry: &Entity<CommandRegistry>, cx: &mut App) {
     if !cfg!(target_os = "macos") {
         return;
     }
@@ -58,7 +58,7 @@ pub fn publish_native(registry: &Entity<CommandRegistry>, cx: &mut App) {
 /// labels, shortcuts and handlers come from one place. Keeper-specific
 /// commands that need no window (new window, preferences) are registered
 /// here; `KeeperWindow` registers the ones that act on it.
-pub fn install(registry: &Entity<CommandRegistry>, app: &Rc<KeeperApp>, cx: &mut App) {
+pub(crate) fn install(registry: &Entity<CommandRegistry>, app: &Rc<KeeperApp>, cx: &mut App) {
     let new_window = app.clone();
     let preferences = app.clone();
     registry
@@ -90,7 +90,7 @@ pub fn install(registry: &Entity<CommandRegistry>, app: &Rc<KeeperApp>, cx: &mut
 /// Build all Finder menu models for a window: application, File, Edit, View,
 /// Go, Window, Help. Commands that are not registered on the registry are
 /// dropped so menus only contain actionable items.
-pub fn finder_models(registry: &Entity<CommandRegistry>, cx: &App) -> Vec<MenuModel> {
+pub(crate) fn finder_models(registry: &Entity<CommandRegistry>, cx: &App) -> Vec<MenuModel> {
     let descriptors = registry.read(cx).descriptors();
     let known = |id: &str| descriptors.get(&CommandId::new(id)).is_some();
     let cmd = |id: &str| MenuEntry::Command(CommandId::new(id));

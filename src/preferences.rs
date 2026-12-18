@@ -35,14 +35,16 @@ use crate::persistence::KeeperPreferences;
 use crate::toolbar;
 
 /// Stable pane identifiers (not user-visible labels).
+// xtask-allow-file(non-leaf-module): the pane ids are three constants that
+// belong beside the panes they name, not in a separate leaf module.
 mod pane {
-    pub const GENERAL: &str = "general";
-    pub const SIDEBAR: &str = "sidebar";
-    pub const ADVANCED: &str = "advanced";
+    pub(crate) const GENERAL: &str = "general";
+    pub(crate) const SIDEBAR: &str = "sidebar";
+    pub(crate) const ADVANCED: &str = "advanced";
 }
 
 /// Open Preferences on the General pane, which holds toolbar customization.
-pub fn open_toolbar_customization(app: &Rc<KeeperApp>, cx: &mut App) {
+pub(crate) fn open_toolbar_customization(app: &Rc<KeeperApp>, cx: &mut App) {
     let open_id = app.preferences_window_slot.window_id();
     let open = cx
         .windows()
@@ -51,7 +53,7 @@ pub fn open_toolbar_customization(app: &Rc<KeeperApp>, cx: &mut App) {
     if let Some(open) = open {
         // Close, so the window reopens on the pane just selected.
         // Failure means it already closed.
-        let _ = open.update(cx, |_, window, _| window.remove_window());
+        let _unused = open.update(cx, |_, window, _| window.remove_window());
     }
     let saved = app.preferences.update(cx, |preferences, cx| {
         preferences.set(
@@ -68,7 +70,7 @@ pub fn open_toolbar_customization(app: &Rc<KeeperApp>, cx: &mut App) {
 
 /// Open (or activate) the Keeper preferences window. Created once per app;
 /// the slot keeps it alive across opens.
-pub fn open_preferences(app: &Rc<KeeperApp>, cx: &mut App) {
+pub(crate) fn open_preferences(app: &Rc<KeeperApp>, cx: &mut App) {
     let app_for_content = app.clone();
     let app_for_load = app.clone();
     let app_for_save = app.clone();

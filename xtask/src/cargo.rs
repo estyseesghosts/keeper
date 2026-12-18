@@ -8,7 +8,7 @@ use crate::project::Project;
 
 /// A cargo command under construction.
 #[derive(Debug, Default)]
-pub struct CargoInvocation {
+pub(crate) struct CargoInvocation {
     /// Arguments passed to cargo.
     args: Vec<String>,
     /// Environment overrides applied to the child process.
@@ -18,20 +18,20 @@ pub struct CargoInvocation {
 impl CargoInvocation {
     /// Starts an empty invocation.
     #[must_use]
-    pub fn new() -> Self {
+    pub(crate) fn new() -> Self {
         Self::default()
     }
 
     /// Appends command-line arguments.
     #[must_use]
-    pub fn args(mut self, args: &[&str]) -> Self {
+    pub(crate) fn args(mut self, args: &[&str]) -> Self {
         self.args.extend(args.iter().map(|arg| (*arg).to_owned()));
         self
     }
 
     /// Appends one environment variable override for the child process.
     #[must_use]
-    pub fn env(mut self, key: &str, value: &str) -> Self {
+    pub(crate) fn env(mut self, key: &str, value: &str) -> Self {
         self.env.push((key.to_owned(), value.to_owned()));
         self
     }
@@ -40,7 +40,7 @@ impl CargoInvocation {
     ///
     /// The command line is printed before the child starts, so a failing
     /// gate names exactly what it ran.
-    pub fn run_in(&self, project: &Project) -> Result<(), TaskError> {
+    pub(crate) fn run_in(&self, project: &Project) -> Result<(), TaskError> {
         let cargo = env::var("CARGO").unwrap_or_else(|_| "cargo".to_owned());
         let command_line = self.command_line(&cargo);
         println!("$ {command_line}");

@@ -25,12 +25,12 @@ use silvestris::prefs::Preferences;
 use silvestris::toolbar::SavedToolbars;
 
 /// Current on-disk schema. Bumped only alongside a matching migration.
-pub const SCHEMA_VERSION: u32 = 1;
+pub(crate) const SCHEMA_VERSION: u32 = 1;
 
 /// The application config directory. All Keeper state (preferences, window
 /// restoration snapshots) lives here. This is the one place environment
 /// variables are parsed; UI modules never do it themselves.
-pub fn config_dir() -> PathBuf {
+pub(crate) fn config_dir() -> PathBuf {
     if let Ok(dir) = std::env::var("KEEPER_CONFIG_DIR") {
         return PathBuf::from(dir);
     }
@@ -56,19 +56,19 @@ pub fn config_dir() -> PathBuf {
 }
 
 /// Path to the preferences document.
-pub fn preferences_path() -> PathBuf {
+pub(crate) fn preferences_path() -> PathBuf {
     config_dir().join("preferences.json")
 }
 
 /// Path to the window restoration snapshot.
-pub fn restoration_path() -> PathBuf {
+pub(crate) fn restoration_path() -> PathBuf {
     config_dir().join("windows.json")
 }
 
 /// App-global preferences. `schema_version` is the first field so Silvestris
 /// can run ordered migrations; unknown fields are preserved by the store.
 #[derive(Clone, Debug, PartialEq, Serialize, Deserialize)]
-pub struct KeeperPreferences {
+pub(crate) struct KeeperPreferences {
     #[serde(default = "default_schema")]
     pub schema_version: u32,
     /// User favorites, as resolved host paths, in user order.
@@ -122,7 +122,7 @@ impl Versioned for KeeperPreferences {
 
 /// No migrations yet: schema 1 is the initial shape. A document at an older or
 /// unknown version cannot be migrated and is treated as malformed.
-pub const MIGRATIONS: &[silvestris::core::prefs::Migration] = &[];
+pub(crate) const MIGRATIONS: &[silvestris::core::prefs::Migration] = &[];
 
 #[cfg(test)]
 mod tests {
@@ -188,12 +188,12 @@ mod tests {
 /// process-local `MemoryToolbars`. One instance is shared by every window so
 /// toolbar customization survives restart.
 #[derive(Clone)]
-pub struct PreferencesToolbars {
+pub(crate) struct PreferencesToolbars {
     preferences: Entity<Preferences<KeeperPreferences>>,
 }
 
 impl PreferencesToolbars {
-    pub fn new(preferences: Entity<Preferences<KeeperPreferences>>) -> Self {
+    pub(crate) fn new(preferences: Entity<Preferences<KeeperPreferences>>) -> Self {
         Self { preferences }
     }
 }
@@ -206,7 +206,7 @@ impl silvestris::toolbar::ToolbarStore for PreferencesToolbars {
     }
 
     fn save(&self, key: &str, layout: silvestris::toolbar::ToolbarLayout, cx: &mut gpui::App) {
-        let _ = cx.update_entity(&self.preferences, |prefs, cx| {
+        let _unused = cx.update_entity(&self.preferences, |prefs, cx| {
             prefs.set(
                 "toolbars",
                 |value| {
@@ -218,7 +218,7 @@ impl silvestris::toolbar::ToolbarStore for PreferencesToolbars {
     }
 
     fn clear(&self, key: &str, cx: &mut gpui::App) {
-        let _ = cx.update_entity(&self.preferences, |prefs, cx| {
+        let _unused = cx.update_entity(&self.preferences, |prefs, cx| {
             prefs.set(
                 "toolbars",
                 |value| {

@@ -1,4 +1,5 @@
-//! The cargo-based quality gates: formatting, lints, tests, documentation.
+//! The cargo-based quality gates: formatting, lints, tests, documentation,
+//! and dependency policy.
 
 use crate::cargo::CargoInvocation;
 use crate::error::TaskError;
@@ -9,7 +10,7 @@ use crate::project::Project;
 /// # Errors
 ///
 /// Returns [`TaskError`] if cargo cannot start or rustfmt reports a diff.
-pub fn fmt(project: &Project) -> Result<(), TaskError> {
+pub(crate) fn fmt(project: &Project) -> Result<(), TaskError> {
     CargoInvocation::new()
         .args(&["fmt", "--all", "--", "--check"])
         .run_in(project)
@@ -20,7 +21,7 @@ pub fn fmt(project: &Project) -> Result<(), TaskError> {
 /// # Errors
 ///
 /// Returns [`TaskError`] if cargo cannot start or clippy reports a warning.
-pub fn clippy(project: &Project) -> Result<(), TaskError> {
+pub(crate) fn clippy(project: &Project) -> Result<(), TaskError> {
     CargoInvocation::new()
         .args(&[
             "clippy",
@@ -39,7 +40,7 @@ pub fn clippy(project: &Project) -> Result<(), TaskError> {
 /// # Errors
 ///
 /// Returns [`TaskError`] if cargo cannot start or a test fails.
-pub fn test(project: &Project) -> Result<(), TaskError> {
+pub(crate) fn test(project: &Project) -> Result<(), TaskError> {
     CargoInvocation::new()
         .args(&["test", "--workspace", "--locked"])
         .run_in(project)
@@ -52,7 +53,7 @@ pub fn test(project: &Project) -> Result<(), TaskError> {
 /// # Errors
 ///
 /// Returns [`TaskError`] if cargo cannot start or rustdoc emits a warning.
-pub fn doc(project: &Project) -> Result<(), TaskError> {
+pub(crate) fn doc(project: &Project) -> Result<(), TaskError> {
     CargoInvocation::new()
         .args(&[
             "doc",
@@ -62,5 +63,23 @@ pub fn doc(project: &Project) -> Result<(), TaskError> {
             "--document-private-items",
         ])
         .env("RUSTDOCFLAGS", "-D warnings")
+        .run_in(project)
+}
+
+/// Runs `cargo deny check` when the project has a `deny.toml`.
+///
+/// # Errors
+///
+/// Returns [`TaskError`] if cargo cannot start or a deny check fails.
+pub(crate) fn deps(project: &Project) -> Result<(), TaskError> {
+    if !project.root_path().join("deny.toml").is_file() {
+        println!(
+            "no deny.toml in {}; skipping",
+            project.root_path().display()
+        );
+        return Ok(());
+    }
+    CargoInvocation::new()
+        .args(&["deny", "check"])
         .run_in(project)
 }

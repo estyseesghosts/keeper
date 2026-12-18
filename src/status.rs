@@ -21,37 +21,37 @@ use crate::status_ledger::StatusLedger;
 
 /// One window's reporting channel. Clones share the same window.
 #[derive(Clone)]
-pub struct Reporter {
+pub(crate) struct Reporter {
     window: WeakEntity<KeeperWindow>,
     ledger: Rc<RefCell<StatusLedger<OperationId>>>,
 }
 
 impl Reporter {
-    pub fn new(window: WeakEntity<KeeperWindow>) -> Self {
+    pub(crate) fn new(window: WeakEntity<KeeperWindow>) -> Self {
         Self {
             window,
             ledger: Rc::default(),
         }
     }
 
-    pub fn message_shown(&self) {
+    pub(crate) fn message_shown(&self) {
         self.ledger.borrow_mut().message_shown();
     }
 
     /// Show `message` in the window's status area. Deferred, so it is safe
     /// while the window is updating and lands after pending navigation events.
-    pub fn status(&self, message: impl Into<SharedString>, cx: &mut App) {
+    pub(crate) fn status(&self, message: impl Into<SharedString>, cx: &mut App) {
         let message = message.into();
         let window = self.window.clone();
         cx.defer(move |cx| {
             // Failure means the window closed; there is nobody to tell.
-            let _ = window.update(cx, |window, cx| window.set_status(message, cx));
+            let _unused = window.update(cx, |window, cx| window.set_status(message, cx));
         });
     }
 
     /// Queue `request` on behalf of this window. Returns `false`, with a
     /// status message, when it cannot be queued.
-    pub fn submit(
+    pub(crate) fn submit(
         &self,
         app: &KeeperApp,
         request: OperationRequest,
@@ -73,8 +73,8 @@ impl Reporter {
     /// Tell the window how an operation it submitted ended. Success clears
     /// messages older than the operation; operations from other windows are
     /// ignored.
-    pub fn finished(&self, id: OperationId, report: &OperationReport, cx: &mut App) {
-        let Some(finished) = self.ledger.borrow_mut().finished(id) else {
+    pub(crate) fn finished(&self, id: OperationId, report: &OperationReport, cx: &mut App) {
+        let Some(finished) = self.ledger.borrow_mut().finished(&id) else {
             return;
         };
         match failure_summary(report) {
@@ -92,7 +92,7 @@ impl Reporter {
                         return;
                     }
                     // Failure means the window closed.
-                    let _ = window.update(cx, |window, cx| window.clear_status(cx));
+                    let _unused = window.update(cx, |window, cx| window.clear_status(cx));
                 });
             }
         }
@@ -150,7 +150,7 @@ fn failure_summary(report: &OperationReport) -> Option<String> {
 }
 
 /// Why a drop was refused, for the status area.
-pub fn rejection_message(rejection: DropRejection) -> &'static str {
+pub(crate) fn rejection_message(rejection: DropRejection) -> &'static str {
     match rejection {
         DropRejection::Empty => "There was nothing to drop.",
         DropRejection::IntoItself => "A folder can\u{2019}t be put inside itself.",

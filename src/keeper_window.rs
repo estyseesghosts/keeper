@@ -91,7 +91,7 @@ const INITIAL_SIZE: (f32, f32) = (820.0, 520.0);
 
 /// Why a normal Keeper window could not be opened.
 #[derive(Debug)]
-pub enum OpenError {
+pub(crate) enum OpenError {
     /// The provider has no location for this path.
     Unresolvable(PathBuf),
     /// No configured default, Home or current directory could be used.
@@ -147,7 +147,11 @@ fn choose_default_location(
 }
 
 /// Open a normal Keeper window showing `path`.
-pub fn open(app: &Rc<KeeperApp>, path: &Path, cx: &mut App) -> Result<AppWindowId, OpenError> {
+pub(crate) fn open(
+    app: &Rc<KeeperApp>,
+    path: &Path,
+    cx: &mut App,
+) -> Result<AppWindowId, OpenError> {
     let location = app
         .provider
         .location_for(path)
@@ -168,7 +172,7 @@ pub fn open(app: &Rc<KeeperApp>, path: &Path, cx: &mut App) -> Result<AppWindowI
 
 /// Open a normal Keeper window at the default location. The location is
 /// checked in the background, so the window appears once that answers.
-pub fn open_default(app: &Rc<KeeperApp>, cx: &mut App) {
+pub(crate) fn open_default(app: &Rc<KeeperApp>, cx: &mut App) {
     let preferred = app.preferences.read(cx).value().default_location.clone();
     let home = app
         .provider
@@ -211,7 +215,7 @@ fn show_status(id: AppWindowId, message: &'static str, cx: &mut App) {
         .and_then(|record| record.handle.downcast::<KeeperWindow>());
     if let Some(window) = window {
         // Failure means the window already closed.
-        let _ = window.update(cx, |window, _, cx| window.set_status(message.into(), cx));
+        let _unused = window.update(cx, |window, _, cx| window.set_status(message.into(), cx));
     }
 }
 
@@ -269,7 +273,7 @@ fn context_menu_entries(on_item: bool, several: bool) -> Vec<MenuEntry> {
 }
 
 /// One Keeper window: toolbar, source-list sidebar, browser body, status bar.
-pub struct KeeperWindow {
+pub(crate) struct KeeperWindow {
     id: AppWindowId,
     app: Rc<KeeperApp>,
     browser: KeeperBrowser,
@@ -303,18 +307,18 @@ enum InitialState {
 
 impl KeeperWindow {
     /// Show `location` in a new Keeper window.
-    pub fn new(
+    pub(crate) fn new(
         id: AppWindowId,
         app: &Rc<KeeperApp>,
         window: &mut Window,
         cx: &mut Context<'_, Self>,
         location: LocationId,
     ) -> Self {
-        Self::build(id, app, window, cx, location, InitialState::New)
+        Self::build(id, app, window, cx, location, &InitialState::New)
     }
 
     /// Restore a window from a saved `BrowserDescriptor` and location.
-    pub fn restore(
+    pub(crate) fn restore(
         id: AppWindowId,
         app: &Rc<KeeperApp>,
         window: &mut Window,
@@ -323,6 +327,7 @@ impl KeeperWindow {
         descriptor: BrowserDescriptor,
     ) -> Self {
         let initial = InitialState::Restored(Box::new(descriptor));
+        let initial = &initial;
         Self::build(id, app, window, cx, location, initial)
     }
 
@@ -332,7 +337,7 @@ impl KeeperWindow {
         window: &mut Window,
         cx: &mut Context<'_, Self>,
         location: LocationId,
-        initial: InitialState,
+        initial: &InitialState,
     ) -> Self {
         let reporter = Reporter::new(cx.weak_entity());
         let mut browser = KeeperBrowser::new(app, &reporter, window, cx, location);
@@ -374,7 +379,7 @@ impl KeeperWindow {
                     move |_, _, cx| {
                         let search_focus = search_focus.clone();
                         cx.defer(move |cx| {
-                            let _ = window_handle.update(cx, |_, window, cx| {
+                            let _unused = window_handle.update(cx, |_, window, cx| {
                                 window.focus(&search_focus, cx);
                             });
                         });
@@ -512,17 +517,17 @@ impl KeeperWindow {
     }
 
     /// Temporarily show recoverable feedback in the status slot.
-    pub fn set_status(&mut self, message: SharedString, cx: &mut Context<'_, Self>) {
+    pub(crate) fn set_status(&mut self, message: SharedString, cx: &mut Context<'_, Self>) {
         self.reporter.message_shown();
         self.status_message = Some(message);
         self.status_expiry = Some(cx.spawn(async move |this, cx| {
             cx.background_executor().timer(STATUS_DURATION).await;
-            let _ = this.update(cx, |window, cx| window.clear_status(cx));
+            let _unused = this.update(cx, |window, cx| window.clear_status(cx));
         }));
         cx.notify();
     }
 
-    pub fn clear_status(&mut self, cx: &mut Context<'_, Self>) {
+    pub(crate) fn clear_status(&mut self, cx: &mut Context<'_, Self>) {
         self.status_expiry = None;
         if self.status_message.take().is_some() {
             cx.notify();
@@ -531,7 +536,7 @@ impl KeeperWindow {
 
     /// The recoverable failure on show, if any.
     #[cfg(test)]
-    pub fn status_message(&self) -> Option<&SharedString> {
+    pub(crate) fn status_message(&self) -> Option<&SharedString> {
         self.status_message.as_ref()
     }
 
@@ -570,7 +575,7 @@ impl KeeperWindow {
     }
 
     #[cfg(test)]
-    pub fn context_menu_open(&self, cx: &App) -> bool {
+    pub(crate) fn context_menu_open(&self, cx: &App) -> bool {
         self.context_menu
             .as_ref()
             .is_some_and(|menu| menu.read(cx).is_open_in(cx))
@@ -613,37 +618,37 @@ impl KeeperWindow {
 
     /// The open Get Info windows, oldest first.
     #[cfg(test)]
-    pub fn open_info_windows(&self, cx: &App) -> Vec<AppWindowId> {
+    pub(crate) fn open_info_windows(&self, cx: &App) -> Vec<AppWindowId> {
         self.info_windows.open_windows(cx)
     }
 
     /// This window's controller id.
     #[cfg(test)]
-    pub fn id(&self) -> AppWindowId {
+    pub(crate) fn id(&self) -> AppWindowId {
         self.id
     }
 
     /// The toolbar search field.
     #[cfg(test)]
-    pub fn search(&self) -> &KeeperSearch {
+    pub(crate) fn search(&self) -> &KeeperSearch {
         &self.search
     }
 
     /// Whether the provider places have arrived.
     #[cfg(test)]
-    pub fn has_places(&self, cx: &App) -> bool {
+    pub(crate) fn has_places(&self, cx: &App) -> bool {
         self.sidebar.has_places(cx)
     }
 
     /// The sidebar.
     #[cfg(test)]
-    pub fn sidebar_mut(&mut self) -> &mut KeeperSidebar {
+    pub(crate) fn sidebar_mut(&mut self) -> &mut KeeperSidebar {
         &mut self.sidebar
     }
 
     /// This window's browser.
     #[cfg(test)]
-    pub fn browser(&self) -> &KeeperBrowser {
+    pub(crate) fn browser(&self) -> &KeeperBrowser {
         &self.browser
     }
 
@@ -665,7 +670,7 @@ impl KeeperWindow {
                         let sidebar = sidebar.clone();
                         cx.defer(move |cx| {
                             // Failure means the window is closing.
-                            let _ = sidebar.update(cx, |this, cx| this.toggle_sidebar(cx));
+                            let _unused = sidebar.update(cx, |this, cx| this.toggle_sidebar(cx));
                         });
                     },
                     cx,
@@ -677,7 +682,7 @@ impl KeeperWindow {
                         let path_bar = path_bar.clone();
                         cx.defer(move |cx| {
                             // Failure means the window is closing.
-                            let _ = path_bar.update(cx, |this, cx| this.toggle_path_bar(cx));
+                            let _unused = path_bar.update(cx, |this, cx| this.toggle_path_bar(cx));
                         });
                     },
                     cx,
@@ -745,7 +750,7 @@ impl KeeperWindow {
                 descriptor.label = title.to_string();
                 descriptor.enabled = enabled;
                 // The id was registered with the window.
-                let _ = registry.publish(descriptor, cx);
+                let _unused = registry.publish(descriptor, cx);
             }
         });
     }
@@ -762,7 +767,7 @@ impl KeeperWindow {
                         let this = this.clone();
                         cx.defer(move |cx| {
                             // Failure means the window is closing.
-                            let _ = this.update(cx, |this, cx| this.get_info(cx));
+                            let _unused = this.update(cx, |this, cx| this.get_info(cx));
                         });
                     },
                     cx,
@@ -778,7 +783,7 @@ impl KeeperWindow {
         cx.spawn(async move |this, cx| match places.await {
             Ok(places) => {
                 // Failure means the window closed before the places arrived.
-                let _ = this.update(cx, |window, cx| {
+                let _unused = this.update(cx, |window, cx| {
                     window.sidebar.set_places(places, cx);
                     let location = window.browser.model.read(cx).location().clone();
                     window.sidebar.sync_selection(&location, cx);
@@ -897,7 +902,7 @@ impl Render for KeeperWindow {
             let this = cx.weak_entity();
             move |preference, _, cx| {
                 // Failure means the window is closing.
-                let _ = this.update(cx, |this, cx| {
+                let _unused = this.update(cx, |this, cx| {
                     this.sidebar.set_preference(*preference, cx);
                     this.record_content_descriptor(cx);
                     cx.notify();

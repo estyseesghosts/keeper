@@ -33,7 +33,7 @@ const MOST_WINDOWS: usize = 10;
 const CASCADE: f32 = 20.0;
 
 /// The Get Info windows of one Keeper window.
-pub struct InfoWindows {
+pub(crate) struct InfoWindows {
     app: Rc<KeeperApp>,
     owner: AppWindowId,
     /// Oldest first. A window may since have been closed.
@@ -52,7 +52,7 @@ const INFO_HEIGHT: f32 = 340.;
 
 impl InfoWindows {
     /// No windows yet, for the window `owner`.
-    pub fn new(app: &Rc<KeeperApp>, owner: AppWindowId) -> Self {
+    pub(crate) fn new(app: &Rc<KeeperApp>, owner: AppWindowId) -> Self {
         Self {
             app: app.clone(),
             owner,
@@ -62,7 +62,7 @@ impl InfoWindows {
 
     /// The Info windows still open, oldest first.
     #[cfg(test)]
-    pub fn open_windows(&self, cx: &App) -> Vec<AppWindowId> {
+    pub(crate) fn open_windows(&self, cx: &App) -> Vec<AppWindowId> {
         self.opened
             .iter()
             .map(|info| info.id)
@@ -72,7 +72,7 @@ impl InfoWindows {
 
     /// Open a window for each of `targets`, bringing forward any that already
     /// has one. Returns how many items beyond [`MOST_WINDOWS`] got no window.
-    pub fn show(&mut self, targets: Vec<FileTarget>, cx: &mut App) -> Result<usize, String> {
+    pub(crate) fn show(&mut self, targets: Vec<FileTarget>, cx: &mut App) -> Result<usize, String> {
         self.opened
             .retain(|info| window_controller::record(info.id, cx).is_some());
         let skipped = targets.len().saturating_sub(MOST_WINDOWS);
@@ -83,7 +83,11 @@ impl InfoWindows {
     }
 
     /// Close windows whose subject disappeared from a complete parent listing.
-    pub fn reconcile_listing(&mut self, model: &gpui::Entity<FileBrowserModel>, cx: &mut App) {
+    pub(crate) fn reconcile_listing(
+        &mut self,
+        model: &gpui::Entity<FileBrowserModel>,
+        cx: &mut App,
+    ) {
         let model = model.read(cx);
         if !model.warnings().is_empty() {
             return;

@@ -98,7 +98,7 @@ impl Render for GoToFolder {
                             .focus_handle(self.cancel.clone())
                             .on_click(move |_, window, cx| {
                                 // Failure means the sheet is already gone.
-                                let _ = this.update(cx, |this, cx| {
+                                let _unused = this.update(cx, |this, cx| {
                                     this.close(ModalResult::Rejected, window, cx);
                                 });
                             }),
@@ -120,7 +120,7 @@ impl Render for GoToFolder {
 
 /// Show the sheet over `owner`. Does nothing when that window already has a
 /// sheet.
-pub fn present(entry: &Entity<LocationEntry>, window: &mut Window, cx: &mut App) {
+pub(crate) fn present(entry: &Entity<LocationEntry>, window: &mut Window, cx: &mut App) {
     let owner: AnyWindowHandle = window.window_handle();
     let editor_focus = entry.read(cx).editor().read(cx).focus_handle(cx);
     let cancel = cx.focus_handle().tab_stop(true);

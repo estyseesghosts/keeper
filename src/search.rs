@@ -21,7 +21,7 @@ use crate::app::KeeperApp;
 use crate::browser::KeeperBrowser;
 
 /// Toolbar search state for one window.
-pub struct KeeperSearch {
+pub(crate) struct KeeperSearch {
     pub view: Entity<FileSearchView>,
     pub field: Entity<TextField>,
     pub searching: bool,
@@ -32,7 +32,7 @@ pub struct KeeperSearch {
 
 impl KeeperSearch {
     /// Create the search field and search view, but do not start searching.
-    pub fn new(
+    pub(crate) fn new(
         app: &Rc<KeeperApp>,
         browser: &KeeperBrowser,
         window: &mut Window,
@@ -58,7 +58,7 @@ impl KeeperSearch {
     }
 
     /// Start a search for `text` under the browser's current location.
-    pub fn start_search(&mut self, text: &str, cx: &mut App) {
+    pub(crate) fn start_search(&mut self, text: &str, cx: &mut App) {
         let Some(path) = self
             .app
             .provider
@@ -73,14 +73,14 @@ impl KeeperSearch {
     }
 
     /// Cancel any running search, clear its results and show the browser.
-    pub fn stop_search(&mut self, cx: &mut App) {
+    pub(crate) fn stop_search(&mut self, cx: &mut App) {
         let search = self.view.read(cx).search().clone();
         search.update(cx, |search, cx| search.cancel(cx));
         self.searching = false;
     }
 
     /// Leave search mode: empty the field and stop the search.
-    pub fn leave(&mut self, cx: &mut App) {
+    pub(crate) fn leave(&mut self, cx: &mut App) {
         self.field.update(cx, |field, cx| {
             if !field.text().is_empty() {
                 field.set_text("", cx);
@@ -91,19 +91,19 @@ impl KeeperSearch {
 
     /// The search field entity for the toolbar.
     #[must_use]
-    pub fn field(&self) -> Entity<TextField> {
+    pub(crate) fn field(&self) -> Entity<TextField> {
         self.field.clone()
     }
 
     /// The search view entity for the body.
     #[must_use]
-    pub fn view(&self) -> Entity<FileSearchView> {
+    pub(crate) fn view(&self) -> Entity<FileSearchView> {
         self.view.clone()
     }
 
     /// Act on a chosen result. `Reveal` leaves search, shows the hit's folder
     /// and selects the hit. Returns a message when the hit cannot be shown.
-    pub fn route_event(
+    pub(crate) fn route_event(
         &mut self,
         event: &FileSearchViewEvent,
         cx: &mut App,
@@ -112,9 +112,8 @@ impl KeeperSearch {
         if !self.searching {
             return None;
         }
-        let hit = match event {
-            FileSearchViewEvent::Reveal(hit) | FileSearchViewEvent::Missing(hit) => hit,
-            _ => return None,
+        let (FileSearchViewEvent::Reveal(hit) | FileSearchViewEvent::Missing(hit)) = event else {
+            return None;
         };
         let search = self.view.read(cx).search().read(cx);
         if !search.hits().iter().any(|current| current.path == hit.path) {
@@ -147,7 +146,7 @@ impl KeeperSearch {
 
     /// Whether the body is currently showing search results.
     #[must_use]
-    pub fn is_searching(&self) -> bool {
+    pub(crate) fn is_searching(&self) -> bool {
         self.searching
     }
 }

@@ -43,7 +43,7 @@ const ICON_SIZE: f32 = 16.0;
 
 /// What the window should do after a source-list event.
 #[derive(Debug)]
-pub enum SidebarAction {
+pub(crate) enum SidebarAction {
     /// A place was chosen.
     Navigated,
     /// Favorites changed.
@@ -55,7 +55,7 @@ pub enum SidebarAction {
 }
 
 /// One window's source list: provider places plus user favorites.
-pub struct KeeperSidebar {
+pub(crate) struct KeeperSidebar {
     pub source_list: Entity<SourceList>,
     app: Rc<KeeperApp>,
     /// Provider places, as discovered.
@@ -72,7 +72,7 @@ pub struct KeeperSidebar {
 impl KeeperSidebar {
     /// Create the sidebar and load persisted favorites. `restored_width` wins
     /// over the saved width for new windows.
-    pub fn new(app: &Rc<KeeperApp>, restored_width: Option<f32>, cx: &mut App) -> Self {
+    pub(crate) fn new(app: &Rc<KeeperApp>, restored_width: Option<f32>, cx: &mut App) -> Self {
         let source_list = cx.new(|cx| {
             SourceList::new(Vec::new(), cx).expect("an empty source list has no duplicate ids")
         });
@@ -105,7 +105,7 @@ impl KeeperSidebar {
 
     /// Take in favorites saved by this or another window. Does nothing when
     /// they have not changed.
-    pub fn reload_favorites(&mut self, cx: &mut App) {
+    pub(crate) fn reload_favorites(&mut self, cx: &mut App) {
         let paths = self.app.preferences.read(cx).value().favorites.clone();
         if paths == self.favorite_paths {
             return;
@@ -127,7 +127,7 @@ impl KeeperSidebar {
     }
 
     /// Merge provider places and favorites and write them to the source list.
-    pub fn rebuild(&mut self, cx: &mut App) {
+    pub(crate) fn rebuild(&mut self, cx: &mut App) {
         let mut merged = self.places.clone();
         merged.extend_from_slice(self.favorites.places());
         // `place_nodes` keeps the first of two places at one location.
@@ -141,12 +141,12 @@ impl KeeperSidebar {
 
     /// Whether the provider places have arrived.
     #[cfg(test)]
-    pub fn has_places(&self, _: &App) -> bool {
+    pub(crate) fn has_places(&self, _: &App) -> bool {
         !self.places.is_empty()
     }
 
     /// Replace the provider places and rebuild the source list.
-    pub fn set_places(&mut self, places: Vec<FilePlace>, cx: &mut App) {
+    pub(crate) fn set_places(&mut self, places: Vec<FilePlace>, cx: &mut App) {
         self.places = places;
         self.rebuild(cx);
     }
@@ -171,7 +171,7 @@ impl KeeperSidebar {
     }
 
     /// Apply a width or visibility change, and keep it for new windows.
-    pub fn set_preference(&mut self, preference: SidebarPreference, cx: &mut App) {
+    pub(crate) fn set_preference(&mut self, preference: SidebarPreference, cx: &mut App) {
         if preference == self.preference {
             return;
         }
@@ -186,13 +186,13 @@ impl KeeperSidebar {
 
     /// This window's width and visibility.
     #[must_use]
-    pub fn preference(&self) -> SidebarPreference {
+    pub(crate) fn preference(&self) -> SidebarPreference {
         self.preference
     }
 
     /// Selecting a row navigates the browser; disclosure expands a section;
     /// drops reorder favorites, add favorites or transfer files.
-    pub fn route_event(
+    pub(crate) fn route_event(
         &mut self,
         event: &SourceListEvent,
         model: &Entity<FileBrowserModel>,
@@ -357,7 +357,7 @@ impl KeeperSidebar {
 
     /// Select the row whose location is exactly `location`, otherwise clear
     /// the selection.
-    pub fn sync_selection(&mut self, location: &LocationId, cx: &mut App) {
+    pub(crate) fn sync_selection(&mut self, location: &LocationId, cx: &mut App) {
         let listed = self
             .places
             .iter()

@@ -41,7 +41,7 @@ struct Fixture {
 impl Fixture {
     fn new(name: &str) -> Self {
         let base = std::env::temp_dir().join(format!("keeper-test-{}-{name}", std::process::id()));
-        let _ = fs::remove_dir_all(&base);
+        let _unused = fs::remove_dir_all(&base);
         let root = base.join("root");
         fs::create_dir_all(root.join("child")).expect("fixture folder");
         fs::write(root.join("note.txt"), "note").expect("fixture file");
@@ -280,8 +280,8 @@ impl Fixture {
             .expect("window is open")
     }
 
-    fn navigate(&mut self, path: PathBuf) {
-        let location = self.app.provider.location_for(&path).expect("a location");
+    fn navigate(&mut self, path: &std::path::Path) {
+        let location = self.app.provider.location_for(path).expect("a location");
         self.window
             .update(&mut self.cx, |window, _, cx| {
                 window
@@ -312,7 +312,7 @@ fn back_and_forward_walk_the_history() {
     let mut fixture = Fixture::new("history");
     let root = fixture.root.clone();
     let child = root.join("child");
-    fixture.navigate(child.clone());
+    fixture.navigate(&child);
     assert_eq!(fixture.location(), Some(child.clone()));
 
     fixture.click("segment-back");
@@ -418,7 +418,7 @@ fn navigation_dismisses_the_context_menu() {
     fixture.click("segment-view-list");
     fixture.right_click_background();
     assert!(fixture.read(|window, cx| window.context_menu_open(cx)));
-    fixture.navigate(fixture.root.join("child"));
+    fixture.navigate(&fixture.root.join("child"));
     assert!(!fixture.read(|window, cx| window.context_menu_open(cx)));
 }
 
@@ -541,7 +541,7 @@ fn navigating_leaves_search() {
     let mut fixture = Fixture::new("search-navigate");
     let child = fixture.root.join("child");
     fixture.search_for("note");
-    fixture.navigate(child);
+    fixture.navigate(&child);
     assert!(!fixture.searching());
     assert_eq!(fixture.search_text(), "");
 }
@@ -569,7 +569,7 @@ fn a_late_search_reveal_cannot_undo_navigation() {
     });
     assert!(fixture.searching());
     assert_eq!(fixture.search_text(), "no-match");
-    fixture.navigate(child.clone());
+    fixture.navigate(&child);
     fixture.update(|window, cx| {
         window.search().view.update(cx, |_, cx| {
             cx.emit(FileSearchViewEvent::Reveal(hit));
@@ -614,7 +614,7 @@ fn revealing_a_result_selects_it_and_empties_the_field() {
 fn the_window_title_follows_the_folder() {
     let mut fixture = Fixture::new("title");
     let child = fixture.root.join("child");
-    fixture.navigate(child);
+    fixture.navigate(&child);
     let id = fixture.read(|window, _| window.id());
     let record = fixture
         .cx
@@ -940,7 +940,7 @@ fn rename_copy_and_paste_change_the_folder() {
         fixture.selection() == ["renamed.txt"]
     });
     fixture.dispatch(commands::COPY);
-    fixture.navigate(root.join("child"));
+    fixture.navigate(&root.join("child"));
     fixture.dispatch(commands::PASTE);
     fixture.wait_for(|root| root.join("child").join("renamed.txt").exists());
 }
