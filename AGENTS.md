@@ -27,7 +27,7 @@ Key conventions applied here:
 - Silvestris pinned to the audited revision in `Cargo.toml`; no unbounded
   branches, no vendored or forked Silvestris.
 - Feature set is narrow and intentional:
-  `files`, `std-fs`, `preferences`, `go`, `source-code-pro`, `geist-sans`,
+  `files`, `std-fs`, `preferences`, `inter`, `source-code-pro`, `geist-sans`,
   `geist-mono` with `default-features = false`. No `documents`, `workflow`,
   or `tiling`.
 - `test-support` lives only in `[dev-dependencies]`, never in production
@@ -107,6 +107,9 @@ keeper/
     ├── operations.rs
     ├── go_to_folder.rs
     ├── status.rs
+    ├── status_ledger/
+    │   └── tests.rs
+    ├── status_ledger.rs
     ├── menus.rs
     ├── search.rs
     ├── info_window.rs
