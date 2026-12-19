@@ -10,6 +10,7 @@ use std::time::Duration;
 use gpui::div;
 use gpui::px;
 use gpui::size;
+use gpui::AnyWindowHandle;
 use gpui::App;
 use gpui::AppContext;
 use gpui::Bounds;
@@ -168,6 +169,53 @@ pub(crate) fn open(
     })
     .map(|(id, _)| id)
     .map_err(|error| OpenError::Window(format!("{error:#}")))
+}
+
+/// Select `path` in `handle` after the current update finishes. The view
+/// selects it once the listing arrives.
+fn select_in_window(handle: AnyWindowHandle, path: PathBuf, cx: &mut App) {
+    let Some(keeper) = handle.downcast::<KeeperWindow>() else {
+        return;
+    };
+    cx.defer(move |cx| {
+        // Failure means the window closed before the selection ran.
+        let _unused = keeper.update(cx, |window, _, cx| {
+            window.browser.view.update(cx, |view, cx| {
+                view.restore_position(Some(path), None, cx);
+            });
+        });
+    });
+}
+
+/// Open `path` in a Keeper window, bringing an existing window at that
+/// folder forward instead of making a duplicate. `selection` is selected once
+/// the listing arrives.
+pub(crate) fn open_folder(
+    app: &Rc<KeeperApp>,
+    path: &Path,
+    selection: Option<PathBuf>,
+    cx: &mut App,
+) -> Result<AppWindowId, OpenError> {
+    if let Some(id) = app.window_showing(path, cx) {
+        // The source window may be the match, and it is on the stack now.
+        cx.defer(move |cx| {
+            if let Some(selection) = selection {
+                if let Some(handle) = window_controller::record(id, cx).map(|record| record.handle)
+                {
+                    select_in_window(handle, selection, cx);
+                }
+            }
+            window_controller::activate(id, cx);
+        });
+        return Ok(id);
+    }
+    let id = open(app, path, cx)?;
+    if let Some(selection) = selection {
+        if let Some(handle) = window_controller::record(id, cx).map(|record| record.handle) {
+            select_in_window(handle, selection, cx);
+        }
+    }
+    Ok(id)
 }
 
 /// Open a normal Keeper window at the default location. The location is
@@ -345,6 +393,7 @@ impl KeeperWindow {
     ) -> Self {
         let reporter = Reporter::new(cx.weak_entity());
         let mut browser = KeeperBrowser::new(app, &reporter, window, cx, location);
+        app.note_window_location(id, app.provider.resolve(browser.model.read(cx).location()));
         let restored_sidebar_width = match &initial {
             InitialState::New => {
                 let preferences = app.preferences.read(cx).value();
@@ -554,6 +603,8 @@ impl KeeperWindow {
     ) {
         match event {
             FileBrowserEvent::LocationChanged { location } => {
+                self.app
+                    .note_window_location(self.id, self.app.provider.resolve(location));
                 self.pending_menu = None;
                 if let Some(menu) = self.context_menu.take() {
                     menu.update(cx, |menu, cx| menu.dismiss(window, cx, true));
@@ -595,6 +646,19 @@ impl KeeperWindow {
     ) {
         match self.sidebar.route_event(event, &self.browser.model, cx) {
             Some(SidebarAction::Navigated) => self.search.leave(cx),
+            Some(SidebarAction::Open(location)) => {
+                self.search.leave(cx);
+                let path = self.app.provider.resolve(&location);
+                let opened = path.map_or(Ok(()), |path| {
+                    open_folder(&self.app, &path, None, cx).map(|_| ())
+                });
+                if let Err(error) = opened {
+                    eprintln!("keeper: {error}");
+                    self.set_status(error.to_string().into(), cx);
+                }
+                let current = self.browser.model.read(cx).location().clone();
+                self.sidebar.sync_selection(&current, cx);
+            }
             Some(SidebarAction::Added) => self.clear_status(cx),
             Some(SidebarAction::Submit(request)) => {
                 self.reporter

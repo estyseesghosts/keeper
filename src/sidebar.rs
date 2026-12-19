@@ -36,6 +36,7 @@ use silvestris_views::source_list::SourceListEvent;
 use silvestris_views::source_list::SourceListStyle;
 
 use crate::app::KeeperApp;
+use crate::browser::opens_folders_in_new_window;
 use crate::status;
 
 /// Side of a source-list icon, in logical pixels.
@@ -46,6 +47,8 @@ const ICON_SIZE: f32 = 16.0;
 pub(crate) enum SidebarAction {
     /// A place was chosen.
     Navigated,
+    /// A place was chosen, and should open in its own window.
+    Open(LocationId),
     /// Favorites changed.
     Added,
     /// Queue a file transfer.
@@ -202,6 +205,9 @@ impl KeeperSidebar {
             SourceListEvent::Selected(id) => {
                 // A row id is the location id of its place.
                 let location: LocationId = id.clone().into();
+                if opens_folders_in_new_window(&self.app, cx) {
+                    return Some(SidebarAction::Open(location));
+                }
                 model.update(cx, |model, cx| model.navigate(location, cx));
                 Some(SidebarAction::Navigated)
             }

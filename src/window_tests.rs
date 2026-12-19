@@ -35,6 +35,7 @@ use silvestris_views::table_view::TableDrag;
 use crate::app::KeeperApp;
 use crate::keeper_window;
 use crate::keeper_window::KeeperWindow;
+use crate::persistence::KeeperPreferences;
 
 /// One app and window over a throwaway folder.
 struct Fixture {
@@ -267,6 +268,79 @@ impl Fixture {
         let app = self.app.clone();
         self.cx
             .update(|cx| app.preferences.read(cx).value().favorites.clone())
+    }
+
+    fn set_preference(&mut self, key: &str, change: impl FnOnce(&mut KeeperPreferences) + 'static) {
+        let app = self.app.clone();
+        self.cx.update(|cx| {
+            app.preferences
+                .update(cx, |preferences, cx| preferences.set(key, change, cx))
+                .expect("preference saves");
+        });
+    }
+
+    /// Ids of Keeper windows currently showing exactly `path`.
+    fn windows_showing(
+        &self,
+        path: &std::path::Path,
+    ) -> Vec<silvestris::window_controller::AppWindowId> {
+        let provider = self.app.provider.clone();
+        self.cx
+            .windows()
+            .into_iter()
+            .filter_map(|handle| {
+                let keeper = handle.downcast::<KeeperWindow>()?;
+                let (id, shown) = keeper
+                    .read_with(&self.cx, |window, cx| {
+                        (
+                            window.id(),
+                            provider.resolve(window.browser().model.read(cx).location()),
+                        )
+                    })
+                    .ok()?;
+                (shown.as_deref() == Some(path)).then_some(id)
+            })
+            .collect()
+    }
+
+    /// Where the Keeper window `id` is showing.
+    fn location_of(&self, id: silvestris::window_controller::AppWindowId) -> Option<PathBuf> {
+        let record = self
+            .cx
+            .read(|cx| silvestris::window_controller::record(id, cx))?;
+        let keeper = record.handle.downcast::<KeeperWindow>()?;
+        let provider = self.app.provider.clone();
+        keeper
+            .read_with(&self.cx, |window, cx| {
+                provider.resolve(window.browser().model.read(cx).location())
+            })
+            .ok()
+            .flatten()
+    }
+
+    /// The selected entry names in the Keeper window `id`.
+    fn selection_of(&self, id: silvestris::window_controller::AppWindowId) -> Vec<String> {
+        let Some(record) = self
+            .cx
+            .read(|cx| silvestris::window_controller::record(id, cx))
+        else {
+            return Vec::new();
+        };
+        let Some(keeper) = record.handle.downcast::<KeeperWindow>() else {
+            return Vec::new();
+        };
+        keeper
+            .read_with(&self.cx, |window, cx| {
+                window
+                    .browser()
+                    .view
+                    .read(cx)
+                    .targets(cx)
+                    .iter()
+                    .map(|target| target.entry.name.to_string())
+                    .collect()
+            })
+            .unwrap_or_default()
     }
 
     fn view_mode(&mut self) -> FileViewMode {
@@ -1140,6 +1214,14 @@ fn the_action_menu_runs_its_commands() {
 #[test]
 fn opening_a_folder_and_choosing_a_sidebar_place_navigate() {
     let mut fixture = Fixture::new("open");
+    let windows = fixture.cx.windows().len();
+    let app = fixture.app.clone();
+    assert!(
+        !fixture
+            .cx
+            .read(|cx| app.preferences.read(cx).value().open_folders_in_new_window),
+        "the preference defaults off"
+    );
     let child = fixture.root.join("child");
     fixture.click("segment-view-list");
     fixture.select(child.clone());
@@ -1154,6 +1236,258 @@ fn opening_a_folder_and_choosing_a_sidebar_place_navigate() {
     });
     let expected = fixture.app.provider.resolve(&home);
     assert_eq!(fixture.location(), expected);
+    assert_eq!(
+        fixture.cx.windows().len(),
+        windows,
+        "with the preference off nothing opens a second window"
+    );
+}
+
+#[test]
+fn opening_a_folder_opens_a_window_when_preferred() {
+    let mut fixture = Fixture::new("open-new-window");
+    fixture.set_preference("open_folders_in_new_window", |value| {
+        value.open_folders_in_new_window = true;
+    });
+    let child = fixture.root.join("child");
+    fixture.click("segment-view-list");
+    fixture.select(child.clone());
+    fixture.dispatch(silvestris::file_browser::commands::OPEN);
+    fixture.until("the folder window", |fixture| {
+        !fixture.windows_showing(&child).is_empty()
+    });
+    let id = fixture.windows_showing(&child)[0];
+    assert_eq!(fixture.location_of(id), Some(child.clone()));
+    assert_eq!(
+        fixture.location(),
+        Some(fixture.root.clone()),
+        "the source window stayed where it was"
+    );
+}
+
+#[test]
+fn a_sidebar_place_opens_a_window_when_preferred() {
+    let mut fixture = Fixture::new("sidebar-new-window");
+    fixture.set_preference("open_folders_in_new_window", |value| {
+        value.open_folders_in_new_window = true;
+    });
+    fixture.until("sidebar places", |fixture| {
+        fixture.read(|window, cx| window.has_places(cx))
+    });
+    let home = fixture.app.provider.home().expect("a home folder");
+    let path = fixture.app.provider.resolve(&home).expect("home path");
+    fixture.update(|window, cx| {
+        window.sidebar_mut().source_list.update(cx, |_, cx| {
+            cx.emit(SourceListEvent::Selected(home.to_string()));
+        });
+    });
+    fixture.until("the place window", |fixture| {
+        !fixture.windows_showing(&path).is_empty()
+    });
+    assert_eq!(fixture.location(), Some(fixture.root.clone()));
+}
+
+#[test]
+fn go_to_folder_opens_a_window_when_preferred() {
+    let mut fixture = Fixture::new("goto-new-window");
+    fixture.set_preference("open_folders_in_new_window", |value| {
+        value.open_folders_in_new_window = true;
+    });
+    let child = fixture.root.join("child");
+    fixture.dispatch(silvestris::file_browser::commands::GO_TO_LOCATION);
+    let typed = child.display().to_string();
+    fixture.type_over(&typed);
+    fixture
+        .visual()
+        .executor()
+        .advance_clock(std::time::Duration::from_secs(1));
+    fixture.draw();
+    fixture.click("go-to-folder-go");
+    fixture.until("the folder window", |fixture| {
+        !fixture.windows_showing(&child).is_empty()
+    });
+    assert_eq!(fixture.location(), Some(fixture.root.clone()));
+}
+
+#[test]
+fn revealing_a_result_opens_a_window_when_preferred() {
+    let mut fixture = Fixture::new("search-reveal-window");
+    fixture.set_preference("open_folders_in_new_window", |value| {
+        value.open_folders_in_new_window = true;
+    });
+    let child = fixture.root.join("child");
+    fs::write(child.join("needle.txt"), "x").expect("file");
+    fixture.search_for("needle");
+    fixture.update(|window, cx| {
+        window
+            .search()
+            .view
+            .update(cx, |view, cx| view.set_scope(SearchScope::Subtree, cx));
+    });
+    fixture.until("a hit", |fixture| {
+        fixture.read(|window, cx| {
+            let view = window.search().view.read(cx);
+            !view.search().read(cx).hits().is_empty()
+        })
+    });
+    fixture.update(|window, cx| {
+        let view = window.search().view.clone();
+        view.update(cx, |view, cx| {
+            let id = gpui::SharedString::from(view.search().read(cx).hits()[0].id().to_string());
+            view.reveal(&id, cx);
+        });
+    });
+    fixture.until("the result window", |fixture| {
+        !fixture.windows_showing(&child).is_empty()
+    });
+    let id = fixture.windows_showing(&child)[0];
+    fixture.until("the selection", |fixture| {
+        fixture.selection_of(id) == vec![String::from("needle.txt")]
+    });
+    assert!(fixture.searching(), "the source window keeps its search");
+}
+
+#[test]
+fn an_open_folder_is_brought_forward_not_duplicated() {
+    let mut fixture = Fixture::new("open-existing");
+    fixture.set_preference("open_folders_in_new_window", |value| {
+        value.open_folders_in_new_window = true;
+    });
+    let child = fixture.root.join("child");
+    let inside = child.join("inside.txt");
+    fs::write(&inside, "x").expect("file");
+    fixture.click("segment-view-list");
+    fixture.select(child.clone());
+    fixture.dispatch(silvestris::file_browser::commands::OPEN);
+    fixture.until("the folder window", |fixture| {
+        !fixture.windows_showing(&child).is_empty()
+    });
+    let child_id = fixture.windows_showing(&child)[0];
+    let windows = fixture.cx.windows().len();
+    let source = fixture.read(|window, _| window.id());
+
+    // Put the source in front, so bringing the folder window forward is
+    // observable rather than already true.
+    fixture
+        .cx
+        .update(|cx| silvestris::window_controller::activate(source, cx));
+    fixture.draw();
+    let active = fixture.cx.read(|cx| {
+        silvestris::window_controller::window_menu(cx)
+            .into_iter()
+            .find(|item| item.active)
+            .map(|item| item.id)
+    });
+    assert_eq!(active, Some(source), "the source is active before reuse");
+
+    let app = fixture.app.clone();
+    fixture.cx.update(|cx| {
+        keeper_window::open_folder(&app, &child, Some(inside), cx)
+            .expect("the folder window is reused")
+    });
+    fixture.until("the restored selection", |fixture| {
+        fixture.selection_of(child_id) == vec![String::from("inside.txt")]
+    });
+    assert_eq!(fixture.cx.windows().len(), windows, "no second window");
+    assert_eq!(fixture.windows_showing(&child).len(), 1);
+    let active = fixture.cx.read(|cx| {
+        silvestris::window_controller::window_menu(cx)
+            .into_iter()
+            .find(|item| item.active)
+            .map(|item| item.id)
+    });
+    assert_eq!(active, Some(child_id), "the existing window came forward");
+}
+
+#[test]
+fn the_open_folders_checkbox_saves_the_preference() {
+    let mut fixture = Fixture::new("open-folders-checkbox");
+    let app = fixture.app.clone();
+    fixture.cx.update(|cx| {
+        app.preferences
+            .update(cx, |preferences, cx| {
+                preferences.set(
+                    "last_preferences_pane",
+                    |value| value.last_preferences_pane = Some("general".into()),
+                    cx,
+                )
+            })
+            .expect("preference saves");
+    });
+    fixture.dispatch(crate::commands::PREFERENCES);
+    let mut cx = VisualTestContext::from_window(fixture.cx.windows()[1], &fixture.cx);
+    cx.run_until_parked();
+    settle(&mut cx);
+    let checkbox = cx
+        .debug_bounds("pref-open-folders-in-new-window")
+        .expect("the checkbox");
+    cx.simulate_click(checkbox.center(), Modifiers::default());
+    cx.run_until_parked();
+    assert!(fixture
+        .cx
+        .update(|cx| app.preferences.read(cx).value().open_folders_in_new_window));
+}
+
+#[cfg(unix)]
+#[test]
+fn a_non_utf8_folder_is_recognized_as_already_open() {
+    use std::ffi::OsStr;
+    use std::os::unix::ffi::OsStrExt;
+
+    let mut fixture = Fixture::new("open-non-utf8");
+    fixture.set_preference("open_folders_in_new_window", |value| {
+        value.open_folders_in_new_window = true;
+    });
+    let folder = fixture.root.join(OsStr::from_bytes(b"not-utf8-\xFF"));
+    fs::create_dir_all(&folder).expect("non-UTF-8 fixture folder");
+    let app = fixture.app.clone();
+    let first = fixture
+        .cx
+        .update(|cx| keeper_window::open(&app, &folder, cx))
+        .expect("the non-UTF-8 folder opens");
+    let windows = fixture.cx.windows().len();
+    let second = fixture
+        .cx
+        .update(|cx| keeper_window::open_folder(&app, &folder, None, cx))
+        .expect("the non-UTF-8 folder is found");
+    assert_eq!(second, first, "the existing window is reused");
+    assert_eq!(fixture.cx.windows().len(), windows, "no duplicate window");
+}
+
+#[test]
+fn the_most_recently_activated_window_of_a_folder_comes_forward() {
+    let mut fixture = Fixture::new("open-tie-break");
+    let child = fixture.root.join("child");
+    let app = fixture.app.clone();
+    let first = fixture
+        .cx
+        .update(|cx| keeper_window::open(&app, &child, cx))
+        .expect("the folder opens");
+    let second = fixture
+        .cx
+        .update(|cx| keeper_window::open(&app, &child, cx))
+        .expect("the folder opens again");
+    assert_ne!(first, second);
+
+    fixture
+        .cx
+        .update(|cx| silvestris::window_controller::activate(first, cx));
+    fixture.draw();
+    let active = fixture.cx.read(|cx| {
+        silvestris::window_controller::window_menu(cx)
+            .into_iter()
+            .find(|item| item.active)
+            .map(|item| item.id)
+    });
+    assert_eq!(active, Some(first), "the first window is active");
+
+    let windows = fixture.cx.windows().len();
+    let chosen = fixture
+        .cx
+        .update(|cx| keeper_window::open_folder(&app, &child, None, cx))
+        .expect("the folder is found");
+    assert_eq!(chosen, first, "the most recently activated window wins");
+    assert_eq!(fixture.cx.windows().len(), windows, "no new window");
 }
 
 #[test]

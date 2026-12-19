@@ -103,6 +103,10 @@ pub(crate) struct KeeperPreferences {
     pub default_view_mode: FileViewMode,
     /// Whether new windows show hidden files by default.
     pub show_hidden: bool,
+    /// Whether opening a folder opens a new window instead of navigating the
+    /// current one.
+    #[serde(default)]
+    pub open_folders_in_new_window: bool,
     /// Last-opened preferences pane identifier (not a user-visible label).
     pub last_preferences_pane: Option<String>,
 }
@@ -260,6 +264,7 @@ impl Default for KeeperPreferences {
             default_location: None,
             default_view_mode: FileViewMode::Icons,
             show_hidden: false,
+            open_folders_in_new_window: false,
             last_preferences_pane: None,
         }
     }
@@ -293,6 +298,7 @@ mod tests {
         assert_eq!(prefs.sidebar.width, 150.0);
         assert_eq!(prefs.default_view_mode, FileViewMode::Icons);
         assert!(!prefs.show_hidden);
+        assert!(!prefs.open_folders_in_new_window);
         assert!(prefs.last_preferences_pane.is_none());
     }
 
@@ -304,6 +310,7 @@ mod tests {
             .push(std::path::PathBuf::from("/Users/me/Documents"));
         prefs.default_location = Some(std::path::PathBuf::from("/Users/me/Projects"));
         prefs.sidebar.width = 280.0;
+        prefs.open_folders_in_new_window = true;
         prefs.last_preferences_pane = Some("general".into());
 
         let json = serde_json::to_string_pretty(&prefs).unwrap();

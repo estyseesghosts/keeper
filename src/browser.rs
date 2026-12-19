@@ -49,6 +49,13 @@ pub(crate) struct KeeperBrowser {
     _subscriptions: Vec<Subscription>,
 }
 
+/// Whether opening a folder should open a new window instead of navigating
+/// the current one. Read at action time so a changed preference applies at
+/// once.
+pub(crate) fn opens_folders_in_new_window(app: &KeeperApp, cx: &App) -> bool {
+    app.preferences.read(cx).value().open_folders_in_new_window
+}
+
 impl KeeperBrowser {
     /// Show `location` in a new browser that reports to `reporter`.
     pub(crate) fn new(
@@ -132,11 +139,21 @@ impl KeeperBrowser {
                 }
             }
         }));
-        // A resolved Go to Folder navigates. The sheet shows rejections.
+        // A resolved Go to Folder navigates, or opens a window when the
+        // preference says so. The sheet shows rejections.
         subscriptions.push(cx.subscribe(&location_entry, {
+            let app = app.clone();
             let model = model.clone();
             move |_, event, cx| {
                 if let LocationEntryEvent::Resolved(location) = event {
+                    if opens_folders_in_new_window(&app, cx) {
+                        if let Some(path) = app.provider.resolve(location) {
+                            if let Err(error) = keeper_window::open_folder(&app, &path, None, cx) {
+                                eprintln!("keeper: {error}");
+                            }
+                            return;
+                        }
+                    }
                     model.update(cx, |model, cx| model.navigate(location.clone(), cx));
                 }
             }
@@ -235,10 +252,16 @@ impl KeeperBrowser {
             let opened = if !target.entry.is_dir {
                 host::open_with(&path, None, cx).map_err(|error| error.to_string())
             } else if single {
-                model.update(cx, |model, cx| {
-                    model.navigate(target.entry.location.clone(), cx);
-                });
-                Ok(())
+                if opens_folders_in_new_window(app, cx) {
+                    keeper_window::open_folder(app, &path, None, cx)
+                        .map(|_| ())
+                        .map_err(|error| error.to_string())
+                } else {
+                    model.update(cx, |model, cx| {
+                        model.navigate(target.entry.location.clone(), cx);
+                    });
+                    Ok(())
+                }
             } else {
                 keeper_window::open(app, &path, cx)
                     .map(|_| ())

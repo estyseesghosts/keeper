@@ -18,7 +18,9 @@ use silvestris_controls::path_control::LocationId;
 use silvestris_controls::text_field::TextField;
 
 use crate::app::KeeperApp;
+use crate::browser::opens_folders_in_new_window;
 use crate::browser::KeeperBrowser;
+use crate::keeper_window;
 
 /// Toolbar search state for one window.
 pub(crate) struct KeeperSearch {
@@ -121,6 +123,23 @@ impl KeeperSearch {
         }
         match event {
             FileSearchViewEvent::Reveal(hit) => {
+                if opens_folders_in_new_window(&self.app, cx) {
+                    return match keeper_window::open_folder(
+                        &self.app,
+                        &hit.parent,
+                        Some(hit.path.clone()),
+                        cx,
+                    ) {
+                        Ok(_) => None,
+                        Err(error) => {
+                            eprintln!("keeper: could not open the search result: {error}");
+                            // Match the Missing event: a failed reveal leaves
+                            // search rather than showing stale results.
+                            self.leave(cx);
+                            Some(GONE)
+                        }
+                    };
+                }
                 self.leave(cx);
                 let Some(parent) = self.app.provider.location_for(&hit.parent) else {
                     return Some(GONE);

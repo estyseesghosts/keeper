@@ -6,6 +6,9 @@
 //! Every `KeeperWindow` borrows it; closing a window never drops the shared
 //! services.
 
+use std::cell::RefCell;
+use std::collections::BTreeMap;
+use std::path::Path;
 use std::path::PathBuf;
 use std::rc::Rc;
 
@@ -20,6 +23,9 @@ use silvestris::operations::OperationPresenter;
 use silvestris::operations::OperationQueue;
 use silvestris::preferences::PreferencesWindowSlot;
 use silvestris::prefs::Preferences;
+use silvestris::window_controller;
+use silvestris::window_controller::AppWindowId;
+use silvestris::window_role::WindowRole;
 
 use crate::persistence::{preferences_path, KeeperPreferences, PreferencesToolbars, MIGRATIONS};
 
@@ -44,6 +50,10 @@ pub(crate) struct KeeperApp {
     pub preferences_window_slot: Rc<PreferencesWindowSlot>,
     /// Path to the window restoration snapshot.
     pub restoration_path: PathBuf,
+    /// Live folder of each open Keeper window, keyed by controller id.
+    /// Updated from each window's model location, so it stays exact even for
+    /// a path the restoration descriptor cannot serialize.
+    open_windows: RefCell<BTreeMap<AppWindowId, PathBuf>>,
 }
 
 impl KeeperApp {
@@ -98,7 +108,40 @@ impl KeeperApp {
             preferences,
             preferences_window_slot: Rc::new(PreferencesWindowSlot::new()),
             restoration_path,
+            open_windows: RefCell::new(BTreeMap::new()),
         }
+    }
+
+    /// Remember the folder an open Keeper window is showing, or forget the
+    /// window when it has no path.
+    pub(crate) fn note_window_location(&self, id: AppWindowId, path: Option<PathBuf>) {
+        let mut windows = self.open_windows.borrow_mut();
+        match path {
+            Some(path) => {
+                windows.insert(id, path);
+            }
+            None => {
+                windows.remove(&id);
+            }
+        }
+    }
+
+    /// The most recently activated Keeper window showing `path`, if any.
+    /// Closed windows are dropped from the registry as it is consulted.
+    pub(crate) fn window_showing(&self, path: &Path, cx: &App) -> Option<AppWindowId> {
+        let records = window_controller::records(cx);
+        let mut windows = self.open_windows.borrow_mut();
+        windows.retain(|id, _| records.iter().any(|record| record.id == *id));
+        records
+            .into_iter()
+            .filter(|record| record.role == WindowRole::Document)
+            .filter(|record| {
+                windows
+                    .get(&record.id)
+                    .is_some_and(|shown| shown.as_path() == path)
+            })
+            .max_by_key(|record| (record.activated, record.opened))
+            .map(|record| record.id)
     }
 
     /// The persistent toolbar store, backed by the preferences document.

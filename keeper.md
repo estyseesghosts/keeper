@@ -620,6 +620,9 @@ Silvestris explicitly leaves Open/Reveal behavior to the host. The workbench int
 - No display-string path parsing.
 - No silent host errors.
 - No “Open always makes a new window” behavior copied from the workbench.
+  The opt-in, default-off Finder preference “Always open folders in a new
+  window” is an explicit exception: it changes folder activation only, never
+  file opening.
 
 ### Regression traps
 

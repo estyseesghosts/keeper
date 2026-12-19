@@ -368,6 +368,23 @@ fn general_pane(app: &Rc<KeeperApp>, cx: &App) -> impl IntoElement {
                 },
             );
 
+    let open_in_new_window = app.preferences.read(cx).value().open_folders_in_new_window;
+    let opener = app.clone();
+    let open_folders = Checkbox::new(
+        "pref-open-folders-in-new-window",
+        "Always open folders in a new window",
+    )
+    .checked(open_in_new_window)
+    .on_change(move |checked, _, cx| {
+        let open = *checked == CheckState::On;
+        save(
+            &opener,
+            "open_folders_in_new_window",
+            |value| value.open_folders_in_new_window = open,
+            cx,
+        );
+    });
+
     let items = toolbar::customizable_items();
     let store = Rc::new(app.toolbars());
     let layout = store
@@ -380,6 +397,8 @@ fn general_pane(app: &Rc<KeeperApp>, cx: &App) -> impl IntoElement {
     column()
         .child("New windows show:")
         .child(default_location)
+        // Its own group, not part of the "New windows show" choice above.
+        .child(gpui::div().pt(px(8.)).child(open_folders))
         .child("Default view for new windows:")
         .child(view_mode)
         .child("Toolbar")
