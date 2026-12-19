@@ -302,6 +302,7 @@ mod tests {
         prefs
             .favorites
             .push(std::path::PathBuf::from("/Users/me/Documents"));
+        prefs.default_location = Some(std::path::PathBuf::from("/Users/me/Projects"));
         prefs.sidebar.width = 280.0;
         prefs.last_preferences_pane = Some("general".into());
 

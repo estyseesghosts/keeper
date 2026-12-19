@@ -1,7 +1,8 @@
 //! Application-wide shared services for Keeper.
 //!
-//! One `KeeperApp` is created at startup and owns the provider, operation
-//! queue, operation presenter, preferences document and restoration path.
+//! One `KeeperApp` is created at startup and owns the provider, places cache,
+//! operation queue, operation presenter, preferences document and restoration
+//! path.
 //! Every `KeeperWindow` borrows it; closing a window never drops the shared
 //! services.
 
@@ -12,6 +13,8 @@ use gpui::App;
 use gpui::AppContext;
 use gpui::Entity;
 use silvestris::core::prefs::Loaded;
+use silvestris::file_browser::FilePlace;
+use silvestris::file_browser::FileProvider;
 use silvestris::file_browser::StdFsProvider;
 use silvestris::operations::OperationPresenter;
 use silvestris::operations::OperationQueue;
@@ -25,6 +28,9 @@ use crate::persistence::{preferences_path, KeeperPreferences, PreferencesToolbar
 pub(crate) struct KeeperApp {
     /// Standard filesystem provider, shared by every window's browser model.
     pub provider: Rc<StdFsProvider>,
+    /// Provider places (Home, Desktop, Documents, ...), loaded once at startup
+    /// so stateless panes can read them synchronously.
+    pub default_location_places: Entity<Vec<FilePlace>>,
     /// Operation queue. Outlives every window so in-flight operations survive
     /// a window close.
     pub queue: Entity<OperationQueue>,
@@ -54,6 +60,28 @@ impl KeeperApp {
     /// snapshot at the given paths.
     pub(crate) fn open(preferences_path: PathBuf, restoration_path: PathBuf, cx: &mut App) -> Self {
         let provider = Rc::new(StdFsProvider::new());
+        // Load the places once: the preferences pane is a stateless render and
+        // cannot await the provider itself. The sidebar queries places per
+        // window for freshness, so this startup cache is intentionally separate.
+        let default_location_places = cx.new(|_| Vec::<FilePlace>::new());
+        let places_to_fill = default_location_places.clone();
+        let provider_for_places = provider.clone();
+        cx.spawn(async move |cx| {
+            let listing = cx.update(|cx| provider_for_places.places(cx));
+            match listing.await {
+                Ok(places) => cx.update(|cx| {
+                    places_to_fill.update(cx, |cached, cx| {
+                        *cached = places;
+                        cx.notify();
+                    });
+                    cx.refresh_windows();
+                }),
+                Err(error) => {
+                    eprintln!("keeper: could not load places for preferences: {error}");
+                }
+            }
+        })
+        .detach();
         let queue = cx.new(|_| OperationQueue::new());
         let presenter = cx.new(|cx| OperationPresenter::new(queue.clone(), cx));
         let (preferences, loaded) = Preferences::open(preferences_path, MIGRATIONS, cx);
@@ -64,6 +92,7 @@ impl KeeperApp {
         }
         Self {
             provider,
+            default_location_places,
             queue,
             presenter,
             preferences,
