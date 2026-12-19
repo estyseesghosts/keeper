@@ -899,6 +899,60 @@ fn keyboard_shortcuts_switch_views_and_open_windows() {
 }
 
 #[test]
+fn keyboard_shortcuts_toggle_the_window_chrome() {
+    let mut fixture = Fixture::new("chrome-shortcuts");
+    // The sidebar's id is not visible to debug_bounds, so it is checked by title only.
+    for (id, shortcut, selector) in [
+        (crate::commands::TOGGLE_SIDEBAR, "secondary-alt-s", None),
+        (
+            crate::commands::TOGGLE_PATH_BAR,
+            "secondary-alt-p",
+            Some("path-control"),
+        ),
+        (crate::commands::TOGGLE_TOOLBAR, "secondary-alt-t", None),
+        (
+            crate::commands::TOGGLE_STATUS_BAR,
+            "secondary-/",
+            Some("keeper-status"),
+        ),
+    ] {
+        let before = fixture.title(id);
+        // "Hide ..." means the chrome is on screen right now.
+        let was_visible = before.starts_with("Hide");
+        if let Some(selector) = selector {
+            assert_eq!(
+                fixture.visual().debug_bounds(selector).is_some(),
+                was_visible,
+                "{selector} disagrees with the title {before:?}"
+            );
+        }
+        fixture.keys(shortcut);
+        let after = fixture.title(id);
+        assert_ne!(after, before, "{shortcut} did not flip {id}");
+        if let Some(selector) = selector {
+            assert_eq!(
+                fixture.visual().debug_bounds(selector).is_some(),
+                !was_visible,
+                "{selector} did not follow {shortcut}"
+            );
+        }
+        fixture.keys(shortcut);
+        assert_eq!(
+            fixture.title(id),
+            before,
+            "{shortcut} did not flip {id} back"
+        );
+        if let Some(selector) = selector {
+            assert_eq!(
+                fixture.visual().debug_bounds(selector).is_some(),
+                was_visible,
+                "{selector} did not come back after {shortcut}"
+            );
+        }
+    }
+}
+
+#[test]
 fn the_action_menu_runs_its_commands() {
     let mut fixture = Fixture::new("action");
     fixture.click("action");
