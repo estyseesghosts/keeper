@@ -16,10 +16,13 @@ use gpui::ParentElement;
 use gpui::SharedString;
 use gpui::Styled;
 use gpui::Window;
+use silvestris::controls::Button;
 use silvestris::controls::CheckState;
 use silvestris::controls::Checkbox;
+use silvestris::controls::ControlSize;
 use silvestris::controls::RadioGroup;
 use silvestris::controls::RadioOption;
+use silvestris::file_browser::FileProvider;
 use silvestris::file_browser::FileViewMode;
 use silvestris::preferences::PreferenceCategory;
 use silvestris::preferences::PreferencePane;
@@ -209,23 +212,63 @@ fn general_pane(app: &Rc<KeeperApp>, cx: &App) -> impl IntoElement {
         .child(palette)
 }
 
-/// Sidebar pane: whether new windows show the source list.
+/// Sidebar pane: whether new windows show the source list, and which
+/// favorites the user can remove. Open windows follow a removal through their
+/// preferences observer.
 fn sidebar_pane(app: &Rc<KeeperApp>, cx: &App) -> impl IntoElement {
     let shown = app.preferences.read(cx).value().sidebar.expanded;
-    let app = app.clone();
-    column().child(
-        Checkbox::new("pref-show-sidebar", "Show sidebar in new windows")
-            .checked(shown)
-            .on_change(move |checked, _, cx| {
-                let expanded = *checked == CheckState::On;
-                save(
-                    &app,
-                    "sidebar",
-                    |value| value.sidebar.expanded = expanded,
-                    cx,
-                );
-            }),
-    )
+    let chooser = app.clone();
+    let visibility = Checkbox::new("pref-show-sidebar", "Show sidebar in new windows")
+        .checked(shown)
+        .on_change(move |checked, _, cx| {
+            let expanded = *checked == CheckState::On;
+            save(
+                &chooser,
+                "sidebar",
+                |value| value.sidebar.expanded = expanded,
+                cx,
+            );
+        });
+
+    let favorites = app.preferences.read(cx).value().favorites.clone();
+    let mut rows = gpui::div().flex().flex_col().gap(px(4.));
+    if favorites.is_empty() {
+        rows = rows.child("Drag a folder into the sidebar to add a favorite.");
+    }
+    for (index, path) in favorites.iter().enumerate() {
+        let label = app
+            .provider
+            .location_for(path)
+            .map(|location| app.provider.label(&location, cx))
+            .unwrap_or_else(|| SharedString::from(path.display().to_string()));
+        let remover = app.clone();
+        let path = path.clone();
+        rows = rows.child(
+            gpui::div()
+                .flex()
+                .items_center()
+                .gap(px(8.))
+                .child(gpui::div().flex_1().child(label))
+                .child(
+                    Button::new(
+                        SharedString::from(format!("remove-favorite-{index}")),
+                        "Remove",
+                    )
+                    .size(ControlSize::Small)
+                    .on_click(move |_, _, cx| {
+                        let path = path.clone();
+                        save(
+                            &remover,
+                            "favorites",
+                            |value| value.favorites.retain(|saved| saved != &path),
+                            cx,
+                        );
+                    }),
+                ),
+        );
+    }
+
+    column().child(visibility).child("Favorites").child(rows)
 }
 
 /// Advanced pane: hidden files.
