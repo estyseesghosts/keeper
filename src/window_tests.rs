@@ -11,11 +11,15 @@ use gpui::TestAppContext;
 use gpui::VisualTestContext;
 use gpui::WindowHandle;
 use silvestris::core::command::CommandId;
+use silvestris::file_browser::commands;
 use silvestris::file_browser::FileBrowserViewEvent;
 use silvestris::file_browser::FileProvider;
 use silvestris::file_browser::FileSearchViewEvent;
 use silvestris::file_browser::FileViewMode;
 use silvestris::file_browser::SearchScope;
+use silvestris::operations::ConflictDecision;
+use silvestris::operations::ConflictReply;
+use silvestris::operations::OperationRequest;
 use silvestris::test_support;
 use silvestris::ThemePreference;
 use silvestris_views::drag::DragOperation;
@@ -713,6 +717,84 @@ fn duplicating_selects_the_new_item() {
         selected.len() == 1 && selected[0] != "note.txt"
     });
     assert_eq!(fixture.status(), None);
+}
+
+#[test]
+fn closing_the_source_window_does_not_stop_the_operation() {
+    let mut fixture = Fixture::new("close-source");
+    let root = fixture.root.clone();
+    let destination = root.join("child");
+    fs::write(destination.join("note.txt"), "old").expect("conflicting file");
+    fixture
+        .cx
+        .update(|cx| keeper_window::open(&fixture.app, &root, cx))
+        .expect("second window opens");
+    fixture.click("segment-view-list");
+    fixture.select(root.join("note.txt"));
+    fixture.dispatch(commands::COPY);
+    fixture.navigate(&destination);
+    fixture.dispatch(commands::PASTE);
+
+    let app = fixture.app.clone();
+    let id = fixture.cx.read(|cx| {
+        app.queue
+            .read(cx)
+            .records()
+            .find(|record| {
+                matches!(
+                    &record.request,
+                    OperationRequest::Copy { destination: target, .. } if target == &destination
+                )
+            })
+            .expect("the copy operation")
+            .id
+    });
+    // The conflict holds the operation in flight until it is answered.
+    fixture.until("the conflict", |fixture| {
+        fixture.cx.read(|cx| {
+            app.queue
+                .read(cx)
+                .record(id)
+                .is_some_and(|record| record.conflict.is_some())
+        })
+    });
+    let source = fixture.read(|window, _| window.id());
+    // A second window was opened above, so one Keeper window remains after the source closes.
+    let cx = VisualTestContext::from_window(fixture.cx.windows()[1], &fixture.cx);
+    let closed = fixture
+        .cx
+        .update(|cx| silvestris::window_controller::close(source, cx));
+    cx.run_until_parked();
+    assert!(closed, "the source window refused to close");
+    // The operation's progress window is separate, so count only Keeper windows.
+    let keeper_windows = fixture
+        .cx
+        .windows()
+        .into_iter()
+        .filter(|handle| handle.downcast::<KeeperWindow>().is_some())
+        .count();
+    assert_eq!(keeper_windows, 1, "the source window is still open");
+
+    fixture.cx.update(|cx| {
+        app.queue.update(cx, |queue, cx| {
+            queue.resolve(id, ConflictReply::for_all(ConflictDecision::Replace), cx);
+        });
+    });
+    let copied = destination.join("note.txt");
+    // The copy runs on a background thread: the sleep, not advance_clock, gives it time to run.
+    let contents = (0..200).find_map(|_| {
+        cx.executor()
+            .advance_clock(std::time::Duration::from_millis(100));
+        cx.run_until_parked();
+        let contents = fs::read_to_string(&copied).ok();
+        if contents.as_deref() == Some("note") {
+            contents
+        } else {
+            std::thread::sleep(std::time::Duration::from_millis(10));
+            None
+        }
+    });
+    assert_eq!(contents.as_deref(), Some("note"));
 }
 
 #[test]

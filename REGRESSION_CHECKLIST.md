@@ -66,7 +66,7 @@ The feature tree must not include documents, workflow or tiling.
 - [ ] Trash moves items to the system trash
 - [ ] A conflict sheet appears over the window that started the operation
 - [ ] A copy into a folder shown in another window updates that window
-- [ ] Closing the source window does not stop the operation
+- [ ] Closing the source window does not stop the operation *(tested)*
 - [ ] A failed or partial operation shows a message in the bottom bar
 
 ## Get Info
