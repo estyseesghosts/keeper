@@ -12,6 +12,7 @@ use gpui::TestAppContext;
 use gpui::VisualTestContext;
 use gpui::WindowHandle;
 use silvestris::core::command::CommandId;
+use silvestris::core::command::MenuEntry;
 use silvestris::file_browser::commands;
 use silvestris::file_browser::FileBrowserViewEvent;
 use silvestris::file_browser::FileProvider;
@@ -1171,6 +1172,44 @@ fn no_two_commands_share_a_shortcut() {
         seen
     });
     assert!(clashes.is_empty(), "{clashes:?}");
+}
+
+#[test]
+fn the_edit_menu_lists_focus_search() {
+    let mut fixture = Fixture::new("edit-menu-focus-search");
+    let focus_search = CommandId::new(crate::commands::FOCUS_SEARCH);
+    let edit_entries = |fixture: &mut Fixture| -> Vec<MenuEntry> {
+        fixture.read(|window, cx| {
+            let models = crate::menus::finder_models(&window.browser().registry, cx);
+            models
+                .into_iter()
+                .find(|menu| menu.label == "Edit")
+                .expect("an Edit menu")
+                .entries
+        })
+    };
+
+    let entries = edit_entries(&mut fixture);
+    assert!(
+        entries.contains(&MenuEntry::Command(focus_search.clone())),
+        "{entries:?}"
+    );
+
+    fixture.update(|window, cx| {
+        window
+            .browser()
+            .registry
+            .update(cx, |registry, cx| registry.remove(&focus_search, cx));
+    });
+    let entries = edit_entries(&mut fixture);
+    assert!(
+        !entries.contains(&MenuEntry::Command(focus_search)),
+        "{entries:?}"
+    );
+    assert!(
+        !matches!(entries.last(), Some(MenuEntry::Separator)),
+        "the separator before Focus Search is left dangling: {entries:?}"
+    );
 }
 
 #[test]

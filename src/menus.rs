@@ -146,6 +146,8 @@ pub(crate) fn finder_models(registry: &Entity<CommandRegistry>, cx: &App) -> Vec
             cmd(file_browser::commands::COPY),
             cmd(file_browser::commands::PASTE),
             cmd(std_ids::SELECT_ALL),
+            MenuEntry::Separator,
+            cmd(commands::FOCUS_SEARCH),
         ]),
     });
 
