@@ -16,7 +16,9 @@ use std::path::PathBuf;
 use gpui::AppContext;
 use gpui::Entity;
 use serde::Deserialize;
+use serde::Deserializer;
 use serde::Serialize;
+use serde::Serializer;
 
 use silvestris::core::layout::SidebarPreference;
 use silvestris::core::prefs::Versioned;
@@ -35,22 +37,30 @@ pub(crate) fn config_dir() -> PathBuf {
         return PathBuf::from(dir);
     }
     #[cfg(target_os = "macos")]
-    {
-        if let Some(home) = std::env::home_dir() {
-            return home.join("Library/Application Support/Keeper");
-        }
+    if let Some(home) = std::env::home_dir() {
+        return home.join("Library/Application Support/Keeper");
     }
     #[cfg(target_os = "windows")]
     {
+        // Windows keeps its own conventions; XDG is never consulted there.
         if let Ok(appdata) = std::env::var("APPDATA") {
             return PathBuf::from(appdata).join("Keeper");
         }
+        if let Ok(local) = std::env::var("LOCALAPPDATA") {
+            return PathBuf::from(local).join("Keeper");
+        }
+        if let Some(home) = std::env::home_dir() {
+            return home.join("AppData").join("Roaming").join("Keeper");
+        }
     }
-    if let Ok(xdg) = std::env::var("XDG_CONFIG_HOME") {
-        return PathBuf::from(xdg).join("Keeper");
-    }
-    if let Some(home) = std::env::home_dir() {
-        return home.join(".config").join("Keeper");
+    #[cfg(not(target_os = "windows"))]
+    {
+        if let Ok(xdg) = std::env::var("XDG_CONFIG_HOME") {
+            return PathBuf::from(xdg).join("Keeper");
+        }
+        if let Some(home) = std::env::home_dir() {
+            return home.join(".config").join("Keeper");
+        }
     }
     PathBuf::from("Keeper")
 }
@@ -72,12 +82,22 @@ pub(crate) struct KeeperPreferences {
     #[serde(default = "default_schema")]
     pub schema_version: u32,
     /// User favorites, as resolved host paths, in user order.
+    #[serde(
+        default,
+        serialize_with = "serialize_saved_paths",
+        deserialize_with = "deserialize_saved_paths"
+    )]
     pub favorites: Vec<PathBuf>,
     /// Source-list expansion and width.
     pub sidebar: SidebarPreference,
     /// Saved toolbar layouts by toolbar key.
     pub toolbars: SavedToolbars,
     /// Where a brand-new Keeper window opens when none is configured.
+    #[serde(
+        default,
+        serialize_with = "serialize_saved_path_option",
+        deserialize_with = "deserialize_saved_path_option"
+    )]
     pub default_location: Option<PathBuf>,
     /// Default view mode for new windows.
     pub default_view_mode: FileViewMode,
@@ -85,6 +105,141 @@ pub(crate) struct KeeperPreferences {
     pub show_hidden: bool,
     /// Last-opened preferences pane identifier (not a user-visible label).
     pub last_preferences_pane: Option<String>,
+}
+
+/// A path in the preferences document, saved losslessly.
+///
+/// UTF-8 paths stay plain strings, so existing documents remain readable.
+/// Other paths carry a platform tag: raw bytes on Unix, UTF-16 code units on
+/// Windows. A tagged path read on a different platform is converted when it
+/// can be and dropped otherwise.
+#[derive(Deserialize, Serialize)]
+#[serde(untagged)]
+enum SavedPath {
+    Text(String),
+    Bytes { bytes: String },
+    Wide { wide: Vec<u16> },
+}
+
+impl From<&PathBuf> for SavedPath {
+    fn from(path: &PathBuf) -> Self {
+        if let Some(text) = path.to_str() {
+            return Self::Text(text.to_string());
+        }
+        #[cfg(unix)]
+        {
+            use std::os::unix::ffi::OsStrExt;
+            Self::Bytes {
+                bytes: encode_hex(path.as_os_str().as_bytes()),
+            }
+        }
+        #[cfg(windows)]
+        {
+            use std::os::windows::ffi::OsStrExt;
+            Self::Wide {
+                wide: path.as_os_str().encode_wide().collect(),
+            }
+        }
+        #[cfg(not(any(unix, windows)))]
+        {
+            Self::Text(path.to_string_lossy().into_owned())
+        }
+    }
+}
+
+impl SavedPath {
+    /// The path this entry names, or `None` when it cannot be represented on
+    /// this platform.
+    fn into_path(self) -> Option<PathBuf> {
+        match self {
+            Self::Text(text) => Some(PathBuf::from(text)),
+            Self::Bytes { bytes } => {
+                let bytes = decode_hex(&bytes)?;
+                #[cfg(unix)]
+                {
+                    use std::ffi::OsString;
+                    use std::os::unix::ffi::OsStringExt;
+                    Some(PathBuf::from(OsString::from_vec(bytes)))
+                }
+                #[cfg(not(unix))]
+                {
+                    String::from_utf8(bytes).ok().map(PathBuf::from)
+                }
+            }
+            Self::Wide { wide } => {
+                #[cfg(windows)]
+                {
+                    use std::ffi::OsString;
+                    use std::os::windows::ffi::OsStringExt;
+                    Some(PathBuf::from(OsString::from_wide(&wide)))
+                }
+                #[cfg(not(windows))]
+                {
+                    String::from_utf16(&wide).ok().map(PathBuf::from)
+                }
+            }
+        }
+    }
+}
+
+/// Lowercase hex, two digits per byte.
+fn encode_hex(bytes: &[u8]) -> String {
+    use std::fmt::Write;
+    let mut out = String::with_capacity(bytes.len() * 2);
+    for byte in bytes {
+        write!(out, "{byte:02x}").expect("writing to a String cannot fail");
+    }
+    out
+}
+
+/// Decode hex; `None` when the text is not an even run of hex digits.
+fn decode_hex(text: &str) -> Option<Vec<u8>> {
+    if !text.len().is_multiple_of(2) {
+        return None;
+    }
+    text.as_bytes()
+        .as_chunks::<2>()
+        .0
+        .iter()
+        .map(|pair| {
+            let pair = std::str::from_utf8(pair).ok()?;
+            u8::from_str_radix(pair, 16).ok()
+        })
+        .collect()
+}
+
+fn serialize_saved_paths<S>(paths: &[PathBuf], serializer: S) -> Result<S::Ok, S::Error>
+where
+    S: Serializer,
+{
+    let saved: Vec<SavedPath> = paths.iter().map(SavedPath::from).collect();
+    saved.serialize(serializer)
+}
+
+fn deserialize_saved_paths<'de, D>(deserializer: D) -> Result<Vec<PathBuf>, D::Error>
+where
+    D: Deserializer<'de>,
+{
+    let saved = Vec::<SavedPath>::deserialize(deserializer)?;
+    Ok(saved.into_iter().filter_map(SavedPath::into_path).collect())
+}
+
+#[allow(
+    clippy::ref_option,
+    reason = "serde passes the field as &Option<PathBuf>"
+)]
+fn serialize_saved_path_option<S>(path: &Option<PathBuf>, serializer: S) -> Result<S::Ok, S::Error>
+where
+    S: Serializer,
+{
+    path.as_ref().map(SavedPath::from).serialize(serializer)
+}
+
+fn deserialize_saved_path_option<'de, D>(deserializer: D) -> Result<Option<PathBuf>, D::Error>
+where
+    D: Deserializer<'de>,
+{
+    Ok(Option::<SavedPath>::deserialize(deserializer)?.and_then(SavedPath::into_path))
 }
 
 fn default_schema() -> u32 {
@@ -155,6 +310,35 @@ mod tests {
         assert_eq!(restored, prefs);
         assert_eq!(restored.schema_version, SCHEMA_VERSION);
         assert_eq!(restored.favorites.len(), 1);
+    }
+
+    #[test]
+    fn plain_string_paths_still_load() {
+        #[derive(Deserialize)]
+        struct Favorites {
+            #[serde(default, deserialize_with = "deserialize_saved_paths")]
+            favorites: Vec<PathBuf>,
+        }
+
+        let parsed: Favorites = serde_json::from_str(r#"{"favorites":["/Users/me/Documents"]}"#)
+            .expect("legacy paths load");
+        assert_eq!(parsed.favorites, vec![PathBuf::from("/Users/me/Documents")]);
+    }
+
+    #[cfg(unix)]
+    #[test]
+    fn a_non_utf8_favorite_round_trips() {
+        use std::ffi::OsString;
+        use std::os::unix::ffi::OsStringExt;
+
+        let mut prefs = KeeperPreferences::default();
+        prefs
+            .favorites
+            .push(PathBuf::from(OsString::from_vec(vec![b'f', b'o', 0xff])));
+        let json = serde_json::to_string(&prefs).expect("preferences serialize");
+        let restored: KeeperPreferences =
+            serde_json::from_str(&json).expect("preferences deserialize");
+        assert_eq!(restored.favorites, prefs.favorites);
     }
 
     #[test]
