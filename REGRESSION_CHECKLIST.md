@@ -35,6 +35,8 @@ The feature tree must not include documents, workflow or tiling.
 - [ ] Real mouse clicks work on Back, Forward, each view button, Action and the
   search field *(tested, but see above)*
 - [ ] Shortcuts still work after switching views *(tested)*
+- [ ] `secondary-alt-s`, `secondary-alt-p`, `secondary-alt-t` and `secondary-/`
+  toggle the sidebar, path bar, toolbar and status bar *(tested)*
 - [ ] `secondary-n` opens a new window *(tested)*
 - [ ] `secondary-i` opens Get Info; Get Info is unavailable with no selection
   *(tested)*
@@ -70,6 +72,7 @@ The feature tree must not include documents, workflow or tiling.
 ## Get Info
 
 - [ ] One frame only, in its own narrow window
+- [ ] It stays open when Keeper is inactive and appears in the Window menu
 - [ ] The window list shows `<name> Info` or `Multiple Items Info`
   *(tested for one item)*
 - [ ] It stays on its file when the selection changes, another file opens another window, and all close with their owner
@@ -86,6 +89,9 @@ The feature tree must not include documents, workflow or tiling.
 - [ ] The default view applies to new windows only *(tested)*
 - [ ] A restored window keeps its own view and sidebar width
 - [ ] Preferences reopens on the last pane
+- [ ] Preferences > Sidebar removes a favorite
+- [ ] A favorite path that is not valid UTF-8 round-trips through preferences
+- [ ] Without `KEEPER_CONFIG_DIR`, state lives in the platform config directory
 - [ ] The hidden files checkbox saves *(tested)*
 - [ ] A missing saved folder falls back to a containing folder or the default,
   with a message *(fallback choice tested)*
@@ -94,9 +100,10 @@ The feature tree must not include documents, workflow or tiling.
 
 - The title Silvestris draws on the Get Info window is always `Info`.
 - On Windows, the toolbar row does not drag the window; the title row does.
-- Show/Hide Sidebar, Show/Hide Path Bar and Customize Toolbar are menu
-  commands without shortcuts, so Windows has no way to reach them.
-- Favorites cannot be removed from the sidebar.
+- Customize Toolbar is a View-menu command without a shortcut, so the menu
+  command is unreachable on Windows; Preferences > General customizes the
+  same toolbar.
+- Favorites are removed in Preferences > Sidebar, not from the sidebar.
 - A folder dragged onto the Places section is added as a favorite, so it cannot
   be moved into one of those places from the sidebar.
 - The Action button shows Silvestris's dot-grid glyph, not a gear.
