@@ -1,8 +1,10 @@
 //! Get Info windows built on `FileInfoView`.
 //!
-//! Each window is a `WindowRole::Panel` owned by its originating Keeper window
-//! and stays on the items it was opened for, whatever is selected later. The
-//! window title ("`<name>` Info") appears in both the frame and the Window menu.
+//! Each window is a `WindowRole::Utility` owned by its originating Keeper
+//! window and stays on the items it was opened for, whatever is selected
+//! later. HIG-09 Windows says an Info window is not a panel: it appears in the
+//! Window menu and does not hide when the application is inactive. The window
+//! title ("`<name>` Info") appears in both the frame and the Window menu.
 
 use std::rc::Rc;
 
@@ -122,7 +124,7 @@ impl InfoWindows {
         bounds.origin += point(offset, offset);
         let title: SharedString = format!("{} Info", subject.entry.name).into();
         let request =
-            WindowRequest::new(WindowRole::Panel, title.clone(), bounds).parent(self.owner);
+            WindowRequest::new(WindowRole::Utility, title.clone(), bounds).parent(self.owner);
         let provider = self.app.provider.clone();
         let targets = vec![subject.clone()];
         // `FileInfoView` draws its own panel frame, so it is the whole window.

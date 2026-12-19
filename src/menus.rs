@@ -159,7 +159,9 @@ pub(crate) fn finder_models(registry: &Entity<CommandRegistry>, cx: &App) -> Vec
             MenuEntry::Separator,
             cmd(commands::TOGGLE_SIDEBAR),
             cmd(commands::TOGGLE_PATH_BAR),
+            cmd(commands::TOGGLE_STATUS_BAR),
             MenuEntry::Separator,
+            cmd(commands::TOGGLE_TOOLBAR),
             cmd(commands::CUSTOMIZE_TOOLBAR),
         ]),
     });

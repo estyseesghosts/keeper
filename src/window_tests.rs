@@ -339,7 +339,7 @@ fn go_to_folder_sheet_navigates() {
 }
 
 #[test]
-fn view_commands_toggle_the_path_bar_and_sidebar() {
+fn view_commands_toggle_the_window_chrome() {
     let mut fixture = Fixture::new("toggles");
     assert_eq!(
         fixture.title(crate::commands::TOGGLE_PATH_BAR),
@@ -360,6 +360,27 @@ fn view_commands_toggle_the_path_bar_and_sidebar() {
         "Show Sidebar"
     );
     fixture.dispatch(crate::commands::TOGGLE_SIDEBAR);
+    assert_eq!(
+        fixture.title(crate::commands::TOGGLE_TOOLBAR),
+        "Hide Toolbar"
+    );
+    fixture.dispatch(crate::commands::TOGGLE_TOOLBAR);
+    assert_eq!(
+        fixture.title(crate::commands::TOGGLE_TOOLBAR),
+        "Show Toolbar"
+    );
+    // The window still draws with the toolbar hidden.
+    fixture.draw();
+    assert_eq!(
+        fixture.title(crate::commands::TOGGLE_STATUS_BAR),
+        "Hide Status Bar"
+    );
+    fixture.dispatch(crate::commands::TOGGLE_STATUS_BAR);
+    assert_eq!(
+        fixture.title(crate::commands::TOGGLE_STATUS_BAR),
+        "Show Status Bar"
+    );
+    fixture.draw();
 }
 
 #[test]

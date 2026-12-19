@@ -286,6 +286,10 @@ pub(crate) struct KeeperWindow {
     /// A recoverable failure, shown in place of the item count.
     status_message: Option<SharedString>,
     status_expiry: Option<Task<()>>,
+    /// Whether the toolbar row is shown.
+    toolbar_visible: bool,
+    /// Whether the status bar is shown.
+    status_bar_visible: bool,
     /// The restoration content last handed to the window controller.
     recorded_content: Option<serde_json::Value>,
     /// Pending context-menu entries and position, set by the `ContextMenu`
@@ -461,6 +465,8 @@ impl KeeperWindow {
             title,
             status_message: None,
             status_expiry: None,
+            toolbar_visible: true,
+            status_bar_visible: true,
             recorded_content: None,
             pending_menu: None,
             context_menu: None,
@@ -660,11 +666,17 @@ impl KeeperWindow {
     ) {
         let sidebar = cx.weak_entity();
         let path_bar = cx.weak_entity();
+        let toolbar = cx.weak_entity();
+        let status_bar = cx.weak_entity();
         let app = app.clone();
         registry
             .update(cx, |registry, cx| {
+                // Finder shortcuts: Option-Command-S for the sidebar,
+                // Option-Command-P for the path bar, Option-Command-T for the
+                // toolbar (HIG-09 Menus) and Command-/ for the status bar.
                 registry.register(
-                    CommandDescriptor::action(crate::commands::TOGGLE_SIDEBAR, "Hide Sidebar"),
+                    CommandDescriptor::action(crate::commands::TOGGLE_SIDEBAR, "Hide Sidebar")
+                        .shortcut("secondary-alt-s"),
                     move |_, _, cx| {
                         // Deferred: a menu click runs while the window is updating.
                         let sidebar = sidebar.clone();
@@ -676,13 +688,44 @@ impl KeeperWindow {
                     cx,
                 )?;
                 registry.register(
-                    CommandDescriptor::action(crate::commands::TOGGLE_PATH_BAR, "Show Path Bar"),
+                    CommandDescriptor::action(crate::commands::TOGGLE_PATH_BAR, "Show Path Bar")
+                        .shortcut("secondary-alt-p"),
                     move |_, _, cx| {
                         // Deferred: a menu click runs while the window is updating.
                         let path_bar = path_bar.clone();
                         cx.defer(move |cx| {
                             // Failure means the window is closing.
                             let _unused = path_bar.update(cx, |this, cx| this.toggle_path_bar(cx));
+                        });
+                    },
+                    cx,
+                )?;
+                registry.register(
+                    CommandDescriptor::action(crate::commands::TOGGLE_TOOLBAR, "Hide Toolbar")
+                        .shortcut("secondary-alt-t"),
+                    move |_, _, cx| {
+                        // Deferred: a menu click runs while the window is updating.
+                        let toolbar = toolbar.clone();
+                        cx.defer(move |cx| {
+                            // Failure means the window is closing.
+                            let _unused = toolbar.update(cx, |this, cx| this.toggle_toolbar(cx));
+                        });
+                    },
+                    cx,
+                )?;
+                registry.register(
+                    CommandDescriptor::action(
+                        crate::commands::TOGGLE_STATUS_BAR,
+                        "Hide Status Bar",
+                    )
+                    .shortcut("secondary-/"),
+                    move |_, _, cx| {
+                        // Deferred: a menu click runs while the window is updating.
+                        let status_bar = status_bar.clone();
+                        cx.defer(move |cx| {
+                            // Failure means the window is closing.
+                            let _unused =
+                                status_bar.update(cx, |this, cx| this.toggle_status_bar(cx));
                         });
                     },
                     cx,
@@ -719,6 +762,18 @@ impl KeeperWindow {
         cx.notify();
     }
 
+    fn toggle_toolbar(&mut self, cx: &mut Context<'_, Self>) {
+        self.toolbar_visible = !self.toolbar_visible;
+        self.publish_view_commands(cx);
+        cx.notify();
+    }
+
+    fn toggle_status_bar(&mut self, cx: &mut Context<'_, Self>) {
+        self.status_bar_visible = !self.status_bar_visible;
+        self.publish_view_commands(cx);
+        cx.notify();
+    }
+
     /// Title the Show/Hide commands after what they will do now, and enable
     /// Get Info only while something is selected.
     fn publish_view_commands(&self, cx: &mut Context<'_, Self>) {
@@ -733,11 +788,23 @@ impl KeeperWindow {
         } else {
             "Show Path Bar"
         };
+        let toolbar = if self.toolbar_visible {
+            "Hide Toolbar"
+        } else {
+            "Show Toolbar"
+        };
+        let status_bar = if self.status_bar_visible {
+            "Hide Status Bar"
+        } else {
+            "Show Status Bar"
+        };
         let selected = !view.targets(cx).is_empty();
         self.browser.registry.update(cx, |registry, cx| {
             for (id, title, enabled) in [
                 (crate::commands::TOGGLE_SIDEBAR, sidebar, true),
                 (crate::commands::TOGGLE_PATH_BAR, path_bar, true),
+                (crate::commands::TOGGLE_TOOLBAR, toolbar, true),
+                (crate::commands::TOGGLE_STATUS_BAR, status_bar, true),
                 (crate::commands::INFO, "Get Info", selected),
             ] {
                 let Some(current) = registry.descriptors().get(&CommandId::new(id)) else {
@@ -888,9 +955,6 @@ impl Render for KeeperWindow {
             self.context_menu = Some(menu);
         }
 
-        let toolbar = self.toolbar();
-        let height = toolbar.height(cx);
-
         let sidebar = Sidebar::new(
             "keeper-sidebar",
             self.sidebar.preference(),
@@ -912,7 +976,24 @@ impl Render for KeeperWindow {
 
         let browser_column = self.browser_column(cx);
 
-        let bottom = self.bottom_bar(view_mode, cx);
+        let mut frame = WindowFrame::new(self.title.clone())
+            .role(WindowRole::Document)
+            .child(
+                div()
+                    .size_full()
+                    .flex()
+                    .child(sidebar)
+                    .child(browser_column),
+            );
+        if self.toolbar_visible {
+            let toolbar = self.toolbar();
+            let height = toolbar.height(cx);
+            frame = frame.toolbar(toolbar, height);
+        }
+        if self.status_bar_visible {
+            let bottom = self.bottom_bar(view_mode, cx);
+            frame = frame.status_bar(bottom, cx);
+        }
 
         let context_menu = self.context_menu.clone();
         let scope = CommandScope::new(
@@ -920,19 +1001,7 @@ impl Render for KeeperWindow {
             menus::KEY_CONTEXT,
             self.browser.registry.clone(),
         )
-        .child(
-            WindowFrame::new(self.title.clone())
-                .role(WindowRole::Document)
-                .toolbar(toolbar, height)
-                .status_bar(bottom, cx)
-                .child(
-                    div()
-                        .size_full()
-                        .flex()
-                        .child(sidebar)
-                        .child(browser_column),
-                ),
-        );
+        .child(frame);
         div()
             .size_full()
             .child(scope)
