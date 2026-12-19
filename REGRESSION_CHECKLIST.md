@@ -87,8 +87,8 @@ The feature tree must not include documents, workflow or tiling.
 ## Preferences and restoration
 
 - [ ] The default view applies to new windows only *(tested)*
-- [ ] A restored window keeps its own view and sidebar width
-- [ ] Preferences reopens on the last pane
+- [ ] A restored window keeps its own view and sidebar width *(tested)*
+- [ ] Preferences reopens on the last pane *(tested)*
 - [ ] Preferences > Sidebar removes a favorite
 - [ ] A favorite path that is not valid UTF-8 round-trips through preferences
 - [ ] Without `KEEPER_CONFIG_DIR`, state lives in the platform config directory

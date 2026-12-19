@@ -6,6 +6,7 @@ use std::fs;
 use std::path::PathBuf;
 use std::rc::Rc;
 
+use gpui::AnyWindowHandle;
 use gpui::Modifiers;
 use gpui::TestAppContext;
 use gpui::VisualTestContext;
@@ -509,11 +510,106 @@ fn a_new_window_takes_the_view_preference() {
 }
 
 #[test]
+fn restored_windows_keep_their_own_view_and_sidebar_width() {
+    let mut fixture = Fixture::new("restore-own");
+    // The first window: list view with a narrow sidebar.
+    fixture.update(|window, cx| {
+        let mut preference = window.sidebar_mut().preference();
+        preference.width = 248.;
+        window.sidebar_mut().set_preference(preference, cx);
+    });
+    fixture.click("segment-view-list");
+    assert_eq!(fixture.view_mode(), FileViewMode::List);
+
+    // The second window: columns with a wider sidebar.
+    let app = fixture.app.clone();
+    let root = fixture.root.clone();
+    let first = fixture.window;
+    fixture
+        .cx
+        .update(|cx| keeper_window::open(&app, &root, cx))
+        .expect("window opens");
+    fixture.window = fixture
+        .cx
+        .windows()
+        .into_iter()
+        .filter_map(|window| window.downcast::<KeeperWindow>())
+        .find(|window| *window != first)
+        .expect("a second window");
+    fixture.update(|window, cx| {
+        let mut preference = window.sidebar_mut().preference();
+        preference.width = 332.;
+        window.sidebar_mut().set_preference(preference, cx);
+    });
+    fixture.click("segment-view-columns");
+    assert_eq!(fixture.view_mode(), FileViewMode::Columns);
+    let first_width = first
+        .update(&mut fixture.cx, |window, _, _| {
+            window.sidebar_mut().preference().width
+        })
+        .expect("the first window is open");
+    assert_eq!(first_width, 248., "the first window kept its own width");
+
+    // Restart: write the snapshot, drop the windows, then restore it.
+    let path = fixture.app.restoration_path.clone();
+    fixture.cx.update(|cx| {
+        silvestris::restoration::set_path(path, cx);
+        silvestris::restoration::terminate(cx).expect("the restart snapshot writes");
+        // A test process outlives the shutdown, so close the windows the
+        // terminated controller left behind before restoring them.
+        for window in cx.windows() {
+            window
+                .update(cx, |_, window, _| window.remove_window())
+                .expect("the old window closes");
+        }
+        silvestris::restoration::reset(cx);
+        assert!(
+            crate::restoration::register_and_restore(&app, cx),
+            "the saved windows restore"
+        );
+    });
+
+    let restored: Vec<(FileViewMode, f32)> = fixture
+        .cx
+        .windows()
+        .into_iter()
+        .filter_map(|window| window.downcast::<KeeperWindow>())
+        .map(|window| {
+            window
+                .update(&mut fixture.cx, |window, _, cx| {
+                    (
+                        window.browser().model.read(cx).view(),
+                        window.sidebar_mut().preference().width,
+                    )
+                })
+                .expect("a restored window")
+        })
+        .collect();
+    assert_eq!(restored.len(), 2, "both windows came back: {restored:?}");
+    assert!(
+        restored.contains(&(FileViewMode::List, 248.)),
+        "the first window kept its own view and width: {restored:?}"
+    );
+    assert!(
+        restored.contains(&(FileViewMode::Columns, 332.)),
+        "the second window kept its own view and width: {restored:?}"
+    );
+}
+
+/// Draw the window a few times so deferred layout settles.
+fn settle(cx: &mut VisualTestContext) {
+    for _ in 0..3 {
+        cx.update(|window, cx| window.draw(cx).clear(cx));
+        cx.run_until_parked();
+    }
+}
+
+#[test]
 fn customize_toolbar_opens_the_palette() {
     let mut fixture = Fixture::new("customize");
     fixture.dispatch(crate::commands::CUSTOMIZE_TOOLBAR);
     assert_eq!(fixture.cx.windows().len(), 2);
-    let main: gpui::AnyWindowHandle = *fixture.window;
+    let main: AnyWindowHandle = *fixture.window;
     let preferences = fixture
         .cx
         .windows()
@@ -522,10 +618,7 @@ fn customize_toolbar_opens_the_palette() {
         .expect("a preferences window");
     let mut cx = VisualTestContext::from_window(preferences, &fixture.cx);
     cx.run_until_parked();
-    for _ in 0..3 {
-        cx.update(|window, cx| window.draw(cx).clear(cx));
-        cx.run_until_parked();
-    }
+    settle(&mut cx);
     assert!(cx.debug_bounds("toolbar-palette").is_some());
 }
 
@@ -1127,4 +1220,53 @@ fn the_hidden_files_checkbox_saves_the_preference() {
     assert!(fixture
         .cx
         .update(|cx| app.preferences.read(cx).value().show_hidden));
+}
+
+#[test]
+fn preferences_reopen_on_the_last_pane() {
+    let mut fixture = Fixture::new("prefs-last-pane");
+    fixture.dispatch(crate::commands::PREFERENCES);
+    let main: AnyWindowHandle = *fixture.window;
+    let preferences = fixture
+        .cx
+        .windows()
+        .into_iter()
+        .find(|window| *window != main)
+        .expect("a preferences window");
+    let mut cx = VisualTestContext::from_window(preferences, &fixture.cx);
+    cx.run_until_parked();
+    settle(&mut cx);
+    assert!(
+        cx.debug_bounds("pref-show-sidebar").is_none(),
+        "the Sidebar pane is not shown before it is chosen"
+    );
+    let cell = cx
+        .debug_bounds("preference-pane-sidebar")
+        .expect("the Sidebar pane cell");
+    cx.simulate_click(cell.center(), Modifiers::default());
+    cx.run_until_parked();
+    settle(&mut cx);
+    assert!(
+        cx.debug_bounds("pref-show-sidebar").is_some(),
+        "the Sidebar pane is selected"
+    );
+
+    preferences
+        .update(&mut fixture.cx, |_, window, _| window.remove_window())
+        .expect("the preferences window closes");
+
+    fixture.dispatch(crate::commands::PREFERENCES);
+    let preferences = fixture
+        .cx
+        .windows()
+        .into_iter()
+        .find(|window| *window != main)
+        .expect("a reopened preferences window");
+    let mut cx = VisualTestContext::from_window(preferences, &fixture.cx);
+    cx.run_until_parked();
+    settle(&mut cx);
+    assert!(
+        cx.debug_bounds("pref-show-sidebar").is_some(),
+        "Preferences reopens on the Sidebar pane"
+    );
 }
