@@ -3,6 +3,11 @@ name: Release
 on:
   push:
     tags: ["v*"]
+  workflow_dispatch:
+    inputs:
+      tag:
+        description: Release tag to build for
+        required: true
 
 permissions:
   contents: write
@@ -12,15 +17,27 @@ jobs:
     runs-on: windows-latest
     steps:
       - uses: actions/checkout@v4
+        with:
+          ref: ${{ inputs.tag || github.ref }}
       - uses: dtolnay/rust-toolchain@stable
       - uses: Swatinem/rust-cache@v2
+      - name: Authenticate the Silvestris dependency
+        shell: bash
+        env:
+          SILVESTRIS_TOKEN: ${{ secrets.SILVESTRIS_TOKEN }}
+        run: |
+          git config --global url."https://x-access-token:${SILVESTRIS_TOKEN}@github.com/estyseesghosts/silvestris.git".insteadOf "https://github.com/estyseesghosts/silvestris.git"
+          git config --global credential.helper store
+          printf 'https://x-access-token:%s@github.com\n' "${SILVESTRIS_TOKEN}" > ~/.git-credentials
       - name: Build
+        env:
+          CARGO_NET_GIT_FETCH_WITH_CLI: "true"
         run: cargo build --release --locked
       - name: Attach the Windows binary to the release
         shell: bash
         env:
           GH_TOKEN: ${{ github.token }}
-          TAG: ${{ github.ref_name }}
+          TAG: ${{ inputs.tag || github.ref_name }}
         run: |
           asset="keeper-${TAG}-windows-x86_64.exe"
           cp target/release/keeper.exe "${asset}"
