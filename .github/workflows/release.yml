@@ -1,0 +1,28 @@
+name: Release
+
+on:
+  push:
+    tags: ["v*"]
+
+permissions:
+  contents: write
+
+jobs:
+  windows:
+    runs-on: windows-latest
+    steps:
+      - uses: actions/checkout@v4
+      - uses: dtolnay/rust-toolchain@stable
+      - uses: Swatinem/rust-cache@v2
+      - name: Build
+        run: cargo build --release --locked
+      - name: Attach the Windows binary to the release
+        shell: bash
+        env:
+          GH_TOKEN: ${{ github.token }}
+          TAG: ${{ github.ref_name }}
+        run: |
+          asset="keeper-${TAG}-windows-x86_64.exe"
+          cp target/release/keeper.exe "${asset}"
+          gh release view "${TAG}" >/dev/null 2>&1 || gh release create "${TAG}" --title "Keeper ${TAG}" --generate-notes
+          gh release upload "${TAG}" "${asset}" --clobber
